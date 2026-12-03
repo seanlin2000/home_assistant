@@ -83,9 +83,10 @@ def test_the_checked_in_file_serves_flash_next_with_strata_at_its_pinned_commit(
     config = load_serving_config()
     strata = config.served_model.strata
     assert (config.server.engine, active_engine(config)) == ("strata", "strata")
-    assert (strata.commit, strata.release) == ("64524fb9fc82222ddce554c0643b64f056ec8366", "v0.2.16")
+    assert (strata.commit, strata.release) == ("70ac2f24647cbd6c645de9e8916ea30435aa9f86", "v0.2.24")
     assert all(path.is_file() for path in strata.patch_paths)
     assert strata.env["STRATA_UPDATE_CHECK"] == "0" and strata.env["STRATA_NO_ACQUIRE"] == "1"
+    assert strata.env["STRATA_ROUTE_TAIL_SKIP"] == "0"  # exact routing: tail skip changes answers
 
 
 def test_strata_needs_its_table_and_a_whole_commit_rather_than_a_tag() -> None:

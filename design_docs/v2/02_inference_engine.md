@@ -249,7 +249,7 @@ The prefill rate is fixed by the chip, at about 400 tokens a second on the lapto
 
 ### 3.10 Strata, the default engine
 
-The Studio serves Qwen 3.8 Flash Next with [Strata](https://github.com/Niko1221/Strata) v0.2.16 by default. llama-server stays one setting away. Both engines map the same GGUF shards, so any difference between them comes from the engine alone. Measured on the Studio on 2026-11-20 (PR #110):
+The Studio serves Qwen 3.8 Flash Next with [Strata](https://github.com/Niko1221/Strata) v0.2.24 by default. llama-server stays one setting away. Both engines map the same GGUF shards, so any difference between them comes from the engine alone. Measured with Strata v0.2.16 on the Studio on 2026-11-20 (PR #110):
 
 | Measure | llama-server, DFlash2 | Strata, DFlash2 |
 |---|---|---|
@@ -270,8 +270,8 @@ Here is Strata's table as checked in:
 ```toml
 [models."qwen3.8-flash-next".strata]
 install_dir = "~/Code/strata"
-commit = "64524fb9fc82222ddce554c0643b64f056ec8366"  # the launch refuses any other checkout
-release = "v0.2.16"
+commit = "70ac2f24647cbd6c645de9e8916ea30435aa9f86"  # the launch refuses any other checkout
+release = "v0.2.24"
 setup_config = "engine/strata-iq3_xxs.json"
 patches = ["scripts/strata_patches/release_host_weights.patch", "scripts/strata_patches/release_projections.patch"]
 drafting = "dflash2"
@@ -280,13 +280,19 @@ conversation_cache_mib = 0
 [models."qwen3.8-flash-next".strata.env]
 STRATA_METAL_STREAM = "0"
 STRATA_METAL_F16 = "1"
-STRATA_METAL_PROMPT_CHUNK = "1024"
+STRATA_METAL_PROMPT_CHUNK = "2048"
 STRATA_METAL_RELEASE_HOST_WEIGHTS = "release"
 STRATA_METAL_RELEASE_PROJECTIONS = "1"
 STRATA_METAL_KEEPALIVE_WINDOW_S = "86400"
+STRATA_ROUTE_TAIL_SKIP = "0"
 STRATA_UPDATE_CHECK = "0"
 STRATA_NO_ACQUIRE = "1"
 ```
+
+**What v0.2.24 changes from v0.2.16 (2026-12-02):**
+- **The fp16 path covers our weights.** v0.2.20 (Strata commit 9e3ad277) adds IQ3_XXS and IQ3_S to the formats `STRATA_METAL_F16` reads in fp16, in decode and in the prompt's expert layers. Rounding and summation order change, so answers can differ in wording; five A+B passes check it before the pin moves.
+- **The prompt chunk is back to 2048,** Strata's own size for a resident model. We halved it to 1024 only to fit the 64 GB Studio.
+- **Route tail skip stays off.** It skips low-ranked experts that are not in memory, which changes answers. Strata turned it off by default in v0.2.17; `STRATA_ROUTE_TAIL_SKIP = "0"` keeps it off whatever a later default or setup says.
 
 **What `serving launch` does under Strata:**
 1. Checks the model file's hash and the API key, as for llama-server.
@@ -347,7 +353,7 @@ STRATA_NO_ACQUIRE = "1"
 | Package or tool | Role |
 |---|---|
 | llama.cpp (`llama-server`), homebrew-core, pinned | Serves the model: reads the prompt, keeps the prompt cache, parses tool calls, forces JSON output when asked |
-| Strata v0.2.16, built from source at a pinned commit with two patches (3.10) | The default engine on the Studio: the same model file, faster prefill and decode |
+| Strata v0.2.24, built from source at a pinned commit with two patches (3.10) | The default engine on the Studio: the same model file, faster prefill and decode |
 | Gemma 4 E4B, QAT 4-bit GGUF from `google/` | The model, 5.2 GB on disk, pinned by revision and SHA-256 |
 | `httpx` (already a dependency) | The harness's client for llama-server's HTTP API (doc 04); no `openai` or `litellm` package |
 | `tomllib` (standard library) | Reads `config/serving.toml` |
