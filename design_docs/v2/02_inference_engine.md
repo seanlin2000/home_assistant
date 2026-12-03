@@ -156,6 +156,8 @@ max_output_tokens = 600
 
 A small launcher, `uv run serving launch`, reads the file, checks that the GGUF file's SHA-256 matches, and replaces itself with `llama-server` and the flags below, so launchd supervises the server directly (doc 10). The file accepts only the keys it knows: a misspelt key, or a flag that is not in the table below, stops the launch rather than being passed through. `uv run serving show` prints the exact command the launcher would run, with the key file's path but never the key, and the model's hash check.
 
+A model split into shards (Flash Next's second shard is its n-gram table) names its first shard in `gguf` and `sha256`, and the hashes of the later shards, in order, in `later_shards_sha256`; `source_folder` names the folder that holds the files inside the Hugging Face repository, when they are not at its top. The launch checks every shard's hash, and `uv run serving fetch` downloads every shard that is missing or differs, keeping the ones already in place.
+
 The flags, with the value for Gemma 4 E4B on the laptop and the reason:
 
 | Flag | Value | Why |

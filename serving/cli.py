@@ -7,8 +7,8 @@ import os
 import sys
 
 from serving.command import build_command, printable_command
-from serving.model_file import ModelFileMismatch, fetch_model_file, model_file_matches, verify_model_file
-from serving.settings import PinnedFile, ServingConfig, active_engine, load_serving_config
+from serving.model_file import ModelFileMismatch, fetch_shard, shard_matches, verify_model_file
+from serving.settings import ModelShard, PinnedFile, ServingConfig, active_engine, load_serving_config
 from serving.strata import (
     SERVER_DIR,
     StrataInstallProblem,
@@ -27,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("launch", "show", "check", "engine", "fetch"),
         help=(
             "launch: check the files and replace this process with the active engine; show: print its command or run config; check: exit 1 when the launch"
-            " would refuse; engine: print the active engine's name; fetch: download the model and drafter"
+            " would refuse; engine: print the active engine's name; fetch: download every shard of the model, and the drafter"
         ),
     )
     return parser
@@ -88,17 +88,23 @@ def verify_launch_files(config: ServingConfig) -> None:
 def report_pinned_file(pinned_file: PinnedFile) -> None:
     try:
         verify_model_file(pinned_file)
-        print(f"{pinned_file.gguf_path.name} matches its pinned SHA-256 ({pinned_file.sha256[:12]}...)")
+        for shard in pinned_file.shards:
+            print(f"{shard.path.name} matches its pinned SHA-256 ({shard.sha256[:12]}...)")
     except ModelFileMismatch as error:
         print(f"model file problem: {error}")
 
 
 def fetch(pinned_file: PinnedFile) -> None:
-    """A file that already matches its pinned hash is kept, so running the setup of a new Mac again does not download the model again."""
-    if model_file_matches(pinned_file):
-        print(f"{pinned_file.gguf_path} already matches its pinned SHA-256")
+    for shard in pinned_file.shards:
+        fetch_unless_in_place(shard)
+
+
+def fetch_unless_in_place(shard: ModelShard) -> None:
+    """A shard that already matches its pinned hash is kept, so running the setup of a new Mac again does not download the model again."""
+    if shard_matches(shard):
+        print(f"{shard.path} already matches its pinned SHA-256")
         return
-    print(f"downloaded and verified {fetch_model_file(pinned_file)}")
+    print(f"downloaded and verified {fetch_shard(shard)}")
 
 
 def launch(config: ServingConfig) -> None:

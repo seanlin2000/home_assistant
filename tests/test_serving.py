@@ -6,8 +6,8 @@ from pydantic import ValidationError
 from assistant_service.settings import load_harness_config
 from serving import cli as serving_cli
 from serving.command import build_command, refuse_dangerous_flags
-from serving.model_file import ModelFileMismatch, file_sha256, model_file_matches, verify_model_file
-from serving.settings import SERVING_CONFIG_PATH, ModelSettings, ServingConfig, load_serving_config
+from serving.model_file import ModelFileMismatch, file_sha256, shard_matches, verify_model_file
+from serving.settings import SERVING_CONFIG_PATH, ModelSettings, ModelShard, PinnedFile, ServingConfig, load_serving_config
 
 
 def serving_model(model: str) -> ServingConfig:
@@ -115,25 +115,68 @@ def test_a_model_file_that_differs_from_its_pinned_hash_is_refused(tmp_path: Pat
     verify_model_file(model.model_copy(update={"sha256": file_sha256(model_file)}))
 
 
-def test_a_model_file_matches_only_when_it_exists_with_its_pinned_hash(tmp_path: Path) -> None:
-    model_file = tmp_path / "model.gguf"
-    model = load_serving_config().served_model.model_copy(update={"gguf": str(model_file)})
-    assert not model_file_matches(model)
-    model_file.write_bytes(b"the model")
-    assert not model_file_matches(model)
-    assert model_file_matches(model.model_copy(update={"sha256": file_sha256(model_file)}))
+def test_a_shard_matches_only_when_it_exists_with_its_pinned_hash(tmp_path: Path) -> None:
+    shard_file = tmp_path / "model.gguf"
+    shard = ModelShard(path=shard_file, download_url="https://huggingface.co/example", sha256="0" * 64)
+    assert not shard_matches(shard)
+    shard_file.write_bytes(b"the model")
+    assert not shard_matches(shard)
+    assert shard_matches(shard.model_copy(update={"sha256": file_sha256(shard_file)}))
 
 
-def test_fetch_keeps_a_file_that_already_matches_instead_of_downloading_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    model_file = tmp_path / "model.gguf"
-    model_file.write_bytes(b"the model")
-    model = load_serving_config().served_model.model_copy(update={"gguf": str(model_file), "sha256": file_sha256(model_file)})
+def test_flash_next_is_fetched_from_its_quants_folder_as_two_shards_the_second_its_ngram_table() -> None:
+    flash_next = load_serving_config().models["qwen3.8-flash-next"]
+    first, table = flash_next.shards
+    assert first.path == flash_next.gguf_path and first.sha256 == flash_next.sha256
+    assert table.path.name == "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"
+    assert table.download_url.endswith("/resolve/ed59f92082b1e93c0e96d60a8b11aab089b52f09/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf")
+    assert table.sha256 == flash_next.later_shards_sha256[0]
 
-    def refuse_download(_model: object) -> Path:
-        raise AssertionError("downloaded a model that was already in place")
 
-    monkeypatch.setattr(serving_cli, "fetch_model_file", refuse_download)
+def test_a_file_at_the_top_of_its_repository_is_fetched_from_there() -> None:
+    draft = load_serving_config().models["qwen3.8-flash-next"].draft
+    assert [shard.download_url for shard in draft.shards] == [f"https://huggingface.co/{draft.source}/resolve/{draft.revision}/{draft.gguf_path.name}"]
+
+
+def pinned_file(gguf: str, later_shards_sha256: list[str]) -> PinnedFile:
+    return PinnedFile(gguf=gguf, source="org/repo", revision="r" * 40, sha256="a" * 64, later_shards_sha256=later_shards_sha256)
+
+
+def test_a_split_model_pins_its_first_shard_and_one_hash_for_each_later_shard() -> None:
+    assert len(pinned_file("/models/m-00001-of-00003.gguf", ["b" * 64, "c" * 64]).shards) == 3
+    with pytest.raises(ValidationError, match="2 later shard"):
+        pinned_file("/models/m-00001-of-00003.gguf", ["b" * 64])
+    with pytest.raises(ValidationError, match="0 later shard"):
+        pinned_file("/models/m.gguf", ["b" * 64])
+    with pytest.raises(ValidationError, match="not the first shard"):
+        pinned_file("/models/m-00002-of-00003.gguf", ["b" * 64, "c" * 64])
+
+
+def test_launch_refuses_a_split_model_whose_later_shard_is_missing_or_differs(tmp_path: Path) -> None:
+    first, second = tmp_path / "m-00001-of-00002.gguf", tmp_path / "m-00002-of-00002.gguf"
+    first.write_bytes(b"the first shard")
+    model = PinnedFile(gguf=str(first), source="org/repo", revision="r" * 40, sha256=file_sha256(first), later_shards_sha256=["0" * 64])
+    with pytest.raises(ModelFileMismatch, match="00002-of-00002.gguf does not exist"):
+        verify_model_file(model)
+    second.write_bytes(b"not the table")
+    with pytest.raises(ModelFileMismatch, match="00002-of-00002.gguf has SHA-256"):
+        verify_model_file(model)
+    verify_model_file(model.model_copy(update={"later_shards_sha256": [file_sha256(second)]}))
+
+
+def test_fetch_downloads_only_the_shards_not_already_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = tmp_path / "m-00001-of-00002.gguf"
+    first.write_bytes(b"the first shard")
+    model = PinnedFile(gguf=str(first), source="org/repo", revision="r" * 40, sha256=file_sha256(first), later_shards_sha256=["0" * 64])
+    downloaded: list[str] = []
+
+    def record_download(shard: ModelShard) -> Path:
+        downloaded.append(shard.path.name)
+        return shard.path
+
+    monkeypatch.setattr(serving_cli, "fetch_shard", record_download)
     serving_cli.fetch(model)
+    assert downloaded == ["m-00002-of-00002.gguf"]
 
 
 def test_thinking_takes_the_models_thinking_sampling_and_no_thinking_its_plain_set() -> None:
