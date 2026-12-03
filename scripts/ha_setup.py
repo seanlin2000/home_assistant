@@ -3,15 +3,16 @@
 Steps (each is skipped when already done, so the script can be re-run):
   1. onboarding: create the owner account, finish the onboarding wizard, mint a long-lived token (saved to .env as HA_TOKEN)
   2. add-ons: Samba (for deploys), Piper (the alternative text to speech), Music Assistant, ESPHome (for the puck), openWakeWord (optional server-side wake word)
-  3. integrations: Wyoming entries for Whisper and Kokoro on this Mac (replacing ones that point at another Mac), confirm the discovered Piper add-on,
-     and point studio_assistant at the harness
-  4. pipeline: an Assist pipeline "Jarvis" using Whisper, studio_assistant, and Kokoro's Fable voice, set as preferred (--tts piper for Piper)
+  3. integrations: Wyoming entries for this Mac's speech to text (Qwen3-ASR) and voice (OmniVoice or Kokoro, config/voice.toml), replacing ones that
+     point at another Mac; confirm the discovered Piper add-on, and point studio_assistant at the harness
+  4. pipeline: an Assist pipeline "Jarvis" using the entities of those two entries and studio_assistant, set as preferred; the voice is OmniVoice's
+     JARVIS or Kokoro's Fable, after config/voice.toml's engine (--tts piper for Piper)
   5. weather: copy the home location, time zone, and units into .env for the weather_forecast tool, and hide every weather entity from Assist so
      Home Assistant's built-in weather intent finds nothing to answer with and every weather question reaches studio_assistant
 
     uv run python scripts/ha_setup.py --host 192.168.1.60          # first run
     uv run python scripts/ha_setup.py --host 192.168.1.60 --only pipeline
-    uv run python scripts/ha_setup.py --host 192.168.1.60 --only pipeline --tts-voice bm_george   # another Kokoro voice
+    uv run python scripts/ha_setup.py --host 192.168.1.60 --only pipeline --tts kokoro --tts-voice bm_george   # another Kokoro voice
     uv run python scripts/ha_setup.py --host 192.168.1.60 --only weather   # then scripts/services.sh install, so the tool server sees the coordinates
 
 Credentials: HA_ADMIN_USER / HA_ADMIN_PASSWORD / HA_SAMBA_PASSWORD are read from .env and generated if missing. Everything lives on the LAN.
@@ -31,7 +32,7 @@ from typing import Any, NamedTuple
 from dotenv import dotenv_values, load_dotenv
 
 from assistant_service.settings import load_harness_config
-from ops.ha_client import HomeAssistant, entity_id, wait_for_api
+from ops.ha_client import HomeAssistant, entity_id, entity_of_config_entry, wait_for_api
 from serving.settings import read_api_key
 from voice_server.settings import load_voice_settings
 
@@ -50,13 +51,30 @@ ADDONS = {
     "5c53de3b_esphome": {"options": None},
     "core_openwakeword": {"options": {"threshold": 0.5, "trigger_level": 1}},
 }
-# The "kokoro" key names the entry for the voice's port, whichever engine (OmniVoice or Kokoro, config/voice.toml) answers there; the key stays so
-# the entry id recorded under HA_WYOMING_KOKORO_ENTRY keeps matching.
-WYOMING_SERVICES = {"whisper": ("Whisper on the Mac", 10300), "kokoro": ("The voice on the Mac", load_voice_settings().voice.port)}
+# The "whisper" key names the entry for the speech-to-text port (Qwen3-ASR answers there now) and the "kokoro" key the entry for the voice's port,
+# whichever engine (OmniVoice or Kokoro, config/voice.toml) answers there; the keys stay so the entry ids recorded under HA_WYOMING_WHISPER_ENTRY and
+# HA_WYOMING_KOKORO_ENTRY keep matching.
+SPEECH_SERVICE = "whisper"
+VOICE_SERVICE = "kokoro"
+
+
+class WyomingService(NamedTuple):
+    label: str  # how this script's output names it; Home Assistant titles the entry after the name the server advertises (qwen3-asr, omnivoice)
+    port: int
+    entity_domain: str  # the kind of entity its entry makes, which tells the Mac's speech entry from its voice entry when titles say nothing
+
+
+WYOMING_SERVICES = {
+    SPEECH_SERVICE: WyomingService("Speech to text on the Mac", 10300, "stt"),
+    VOICE_SERVICE: WyomingService("The voice on the Mac", load_voice_settings().voice.port, "tts"),
+}
 PIPELINE_NAME = "Jarvis"
-# The language and voice each text-to-speech engine is given when none is named. Both engines advertise region codes (en_US, en_GB); a bare "en" is
-# rejected at run time with tts-not-supported. Kokoro's Fable is a British voice, so it needs en_GB. Piper's voice is set on its add-on (ADDONS).
-TTS_DEFAULTS = {"kokoro": ("en_GB", "bm_fable"), "piper": ("en_US", None)}
+# The engines that answer on the Mac's voice port; the pipeline's voice entity is that port's Wyoming entry, whichever of them config/voice.toml runs.
+MAC_VOICE_ENGINES = ("omnivoice", "kokoro")
+# The language and voice each text-to-speech engine is given when none is named. Every engine advertises region codes (en_US, en_GB); a bare "en" is
+# rejected at run time with tts-not-supported. JARVIS and Kokoro's Fable are British voices, so they need en_GB. Piper's voice is set on its add-on
+# (ADDONS).
+TTS_DEFAULTS = {"omnivoice": ("en_GB", "jarvis"), "kokoro": ("en_GB", "bm_fable"), "piper": ("en_US", None)}
 
 
 def env_value(name: str, generate: bool = False) -> str:
@@ -201,20 +219,26 @@ async def integrations(ha: HomeAssistant, args: argparse.Namespace) -> None:
     if not args.mac_ip:
         raise SystemExit("could not read this Mac's LAN address; pass --mac-ip")
     entries = await ha.get("/api/config/config_entries/entry")
+    registry = await ha.ws({"type": "config/entity_registry/list"})
     saved = dotenv_values(ENV_PATH)
-    for key, (title, port) in WYOMING_SERVICES.items():
-        env_key = f"HA_WYOMING_{key.upper()}_ENTRY"
-        if wyoming_entry_is_current(entries, saved, env_key, args.mac_ip):
-            print(f"integrations: wyoming {key} present")
+    for key, service in WYOMING_SERVICES.items():
+        env_key = wyoming_entry_env_key(key)
+        kept_id = saved.get(env_key) if wyoming_entry_is_current(entries, saved, env_key, args.mac_ip) else None
+        for extra_id in mac_wyoming_entry_ids(entries, registry, service.entity_domain):
+            await remove_extra_wyoming_entry(ha, extra_id, kept_id)
+        if kept_id:
+            print(f"integrations: wyoming {key} present ({kept_id})")
             continue
-        for stale_id in stale_wyoming_entry_ids(entries, saved.get(env_key)):
-            await ha.delete(f"/api/config/config_entries/entry/{stale_id}")
-            print(f"integrations: removed the old wyoming {key} entry {stale_id}")
-        created = await run_flow(ha, "wyoming", {"host": args.mac_ip, "port": port}, title)
+        created = await run_flow(ha, "wyoming", {"host": args.mac_ip, "port": service.port}, service.label)
         save_env(env_key, created["result"]["entry_id"])
     save_env(WYOMING_HOST_KEY, args.mac_ip)
     await confirm_discovered_flows(ha)
     await point_studio_assistant_at_harness(ha, entries, harness_settings(args.mac_ip))
+
+
+def wyoming_entry_env_key(service: str) -> str:
+    """The .env key that records the id of the Wyoming entry made for one of WYOMING_SERVICES."""
+    return f"HA_WYOMING_{service.upper()}_ENTRY"
 
 
 def wyoming_entry_is_current(entries: list[dict[str, Any]], saved: dict[str, str | None], env_key: str, mac_ip: str) -> bool:
@@ -224,13 +248,20 @@ def wyoming_entry_is_current(entries: list[dict[str, Any]], saved: dict[str, str
     return any(entry["entry_id"] == recorded_id for entry in entries) and saved.get(WYOMING_HOST_KEY) == mac_ip
 
 
-def stale_wyoming_entry_ids(entries: list[dict[str, Any]], recorded_id: str | None) -> list[str]:
-    """The recorded entry and every other Wyoming entry with its title. An earlier run can leave a second one behind, and the pipeline step's entity
-    lookup could pick that entry's entity, which still points at the old address."""
-    recorded = next((entry for entry in entries if entry["entry_id"] == recorded_id), None)
-    if recorded is None:
-        return []
-    return [entry["entry_id"] for entry in entries if entry["domain"] == "wyoming" and entry["title"] == recorded["title"]]
+def mac_wyoming_entry_ids(entries: list[dict[str, Any]], registry: list[dict[str, Any]], entity_domain: str) -> list[str]:
+    """The Wyoming entries this script's flow made (source "user"; Piper's and openWakeWord's come from their add-ons) whose entities are of one
+    kind. The Mac is the only speech-to-text and voice server set up this way, so each kind should have one entry: any other is a duplicate an earlier
+    run left behind or an entry for another Mac's address. The listing hides host and port, so the kind of entity is what tells them apart."""
+    made_by_flow = {entry["entry_id"] for entry in entries if entry["domain"] == "wyoming" and entry["source"] == "user"}
+    owners = {item["config_entry_id"] for item in registry if item["entity_id"].startswith(f"{entity_domain}.")}
+    return sorted(made_by_flow & owners)
+
+
+async def remove_extra_wyoming_entry(ha: HomeAssistant, entry_id: str, kept_id: str | None) -> None:
+    if entry_id == kept_id:
+        return
+    await ha.delete(f"/api/config/config_entries/entry/{entry_id}")
+    print(f"integrations: removed the wyoming entry {entry_id}, a duplicate or one for another address")
 
 
 def this_mac_address() -> str:
@@ -283,8 +314,10 @@ async def pipeline(ha: HomeAssistant, args: argparse.Namespace) -> None:
     pipelines = await ha.ws({"type": "assist_pipeline/pipeline/list"})
     existing = next((item for item in pipelines["pipelines"] if item["name"] == PIPELINE_NAME), None)
     registry = await ha.ws({"type": "config/entity_registry/list"})
-    stt = entity_id(registry, "stt", "wyoming", "whisper")
-    tts = entity_id(registry, "tts", "wyoming", args.tts)
+    # Read now, not at start-up: the integrations step of this same run may have just recorded new entries.
+    saved = dotenv_values(ENV_PATH)
+    stt = entity_of_config_entry(registry, "stt", saved.get(wyoming_entry_env_key(SPEECH_SERVICE)))
+    tts = text_to_speech_entity(registry, args.tts, saved.get(wyoming_entry_env_key(VOICE_SERVICE)))
     agent = entity_id(registry, "conversation", "studio_assistant", "")
     payload = pipeline_payload(stt, agent, TextToSpeech(tts, args.tts_language, args.tts_voice))
     if existing:
@@ -295,6 +328,13 @@ async def pipeline(ha: HomeAssistant, args: argparse.Namespace) -> None:
         pipeline_id = created["id"]
     await ha.ws({"type": "assist_pipeline/pipeline/set_preferred", "pipeline_id": pipeline_id})
     print(f"pipeline: '{PIPELINE_NAME}' uses {stt} -> {agent} -> {tts} ({args.tts_language}, voice {args.tts_voice or 'the engine default'}) (preferred)")
+
+
+def text_to_speech_entity(registry: list[dict[str, Any]], engine: str, voice_entry_id: str | None) -> str:
+    """The Mac's voice is the entity of the voice port's entry, whichever engine answers there; Piper's add-on entity still carries its name."""
+    if engine in MAC_VOICE_ENGINES:
+        return entity_of_config_entry(registry, "tts", voice_entry_id)
+    return entity_id(registry, "tts", "wyoming", engine)
 
 
 class TextToSpeech(NamedTuple):
@@ -359,11 +399,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mac-ip",
         default=os.environ.get("MAC_LAN_IP") or this_mac_address(),
-        help="LAN address of the Mac where Whisper, Kokoro, and the harness listen (default: this Mac's, from scripts/network_identity.sh)",
+        help="LAN address of the Mac where speech to text, the voice, and the harness listen (default: this Mac's, from scripts/network_identity.sh)",
     )
-    parser.add_argument("--tts", default="kokoro", choices=sorted(TTS_DEFAULTS), help="which text-to-speech entity the pipeline uses")
-    parser.add_argument("--tts-voice", help="the voice the pipeline asks for (default: bm_fable for Kokoro, the add-on's voice for Piper)")
-    parser.add_argument("--tts-language", help="the text-to-speech language, a region code such as en_US (default: en_GB for Kokoro, en_US for Piper)")
+    parser.add_argument(
+        "--tts",
+        default=load_voice_settings().voice.engine,
+        choices=sorted(TTS_DEFAULTS),
+        help="the engine whose defaults the pipeline's voice takes; omnivoice and kokoro both mean the Mac's voice port (default: config/voice.toml's engine)",
+    )
+    parser.add_argument("--tts-voice", help="the voice the pipeline asks for (default: jarvis for OmniVoice, bm_fable for Kokoro, the add-on's voice for Piper)")
+    parser.add_argument("--tts-language", help="the text-to-speech language, a region code such as en_US (default: en_GB for OmniVoice and Kokoro, en_US for Piper)")
     parser.add_argument("--only", action="append", choices=STEPS, help="run only these steps")
     parser.add_argument("--latitude", type=float, default=40.7484)
     parser.add_argument("--longitude", type=float, default=-73.9857)
