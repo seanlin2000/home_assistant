@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -5,9 +6,12 @@ from pydantic import ValidationError
 
 from assistant_service.settings import load_harness_config
 from serving import cli as serving_cli
+from serving import model_file as model_file_module
 from serving.command import build_command, refuse_dangerous_flags
 from serving.model_file import ModelFileMismatch, file_sha256, shard_matches, verify_model_file
 from serving.settings import SERVING_CONFIG_PATH, ModelSettings, ModelShard, PinnedFile, ServingConfig, load_serving_config
+
+F_NOCACHE_ON_MACOS = 48  # its value in macOS's <sys/fcntl.h>; given by hand because CI's Linux has no F_NOCACHE
 
 
 def serving_model(model: str) -> ServingConfig:
@@ -113,6 +117,24 @@ def test_a_model_file_that_differs_from_its_pinned_hash_is_refused(tmp_path: Pat
     with pytest.raises(ModelFileMismatch, match="pins"):
         verify_model_file(model)
     verify_model_file(model.model_copy(update={"sha256": file_sha256(model_file)}))
+
+
+def test_hashing_reads_around_the_file_cache_without_changing_the_hash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    model_file = tmp_path / "table.gguf"
+    model_file.write_bytes(b"an n-gram table" * 1000)
+    fcntl_calls: list[tuple[int, int]] = []
+    monkeypatch.setattr(model_file_module.fcntl, "F_NOCACHE", F_NOCACHE_ON_MACOS, raising=False)
+    monkeypatch.setattr(model_file_module.fcntl, "fcntl", lambda descriptor, command, value: fcntl_calls.append((command, value)))
+    assert file_sha256(model_file) == hashlib.sha256(model_file.read_bytes()).hexdigest()
+    assert fcntl_calls == [(F_NOCACHE_ON_MACOS, 1)]
+
+
+def test_hashing_skips_the_cache_switch_where_the_system_has_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    model_file = tmp_path / "model.gguf"
+    model_file.write_bytes(b"the model")
+    monkeypatch.delattr(model_file_module.fcntl, "F_NOCACHE", raising=False)
+    monkeypatch.setattr(model_file_module.fcntl, "fcntl", lambda *arguments: pytest.fail("fcntl called without F_NOCACHE"))
+    assert file_sha256(model_file) == hashlib.sha256(b"the model").hexdigest()
 
 
 def test_a_shard_matches_only_when_it_exists_with_its_pinned_hash(tmp_path: Path) -> None:
