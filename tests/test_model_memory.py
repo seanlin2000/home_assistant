@@ -5,7 +5,7 @@ import struct
 from pathlib import Path
 
 from dashboard.gguf_header import MetadataValue, read_gguf_metadata
-from dashboard.model_memory import ServedModelMemory, kv_cache_bytes, model_files, resident_bytes, strata_kv_cache_bytes
+from dashboard.model_memory import ServedModelMemory, kv_cache_bytes, resident_bytes, strata_kv_cache_bytes
 from serving.settings import ModelSettings, load_serving_config
 
 MIB = 1024**2
@@ -84,12 +84,6 @@ def test_a_cache_layout_not_worked_out_gives_no_figure_rather_than_a_wrong_one()
     per_layer_heads = {**FLASH_NEXT_HEADER, "qwen4exp.attention.head_count_kv": [2] * 48}
     other_indexer = {key.replace("qwen4exp", "deepseek4"): value for key, value in FLASH_NEXT_HEADER.items()} | {"general.architecture": "deepseek4"}
     assert [kv_cache_bytes(header, 34816, 2) for header in (sliding_window, per_layer_heads, other_indexer, {})] == [None, None, None, None]
-
-
-def test_every_shard_of_a_split_model_is_measured() -> None:
-    first = Path("/models/Flash-Next-IQ3_XXS-00001-of-00002.gguf")
-    assert model_files(first) == [first, Path("/models/Flash-Next-IQ3_XXS-00002-of-00002.gguf")]
-    assert model_files(Path("/models/gemma.gguf")) == [Path("/models/gemma.gguf")]
 
 
 async def test_the_drafters_file_is_measured_after_the_models_shards_and_named_as_the_drafter(tmp_path: Path) -> None:

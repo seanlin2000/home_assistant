@@ -19,7 +19,6 @@ import ctypes
 import ctypes.util
 import mmap
 import os
-import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -28,13 +27,13 @@ from pydantic import BaseModel
 
 from dashboard.gguf_header import MetadataValue, read_gguf_metadata
 from serving.settings import Engine, ModelSettings, active_engine, load_serving_config
+from utils.gguf_utils import model_files
 
 RESIDENCY_SECONDS = 30.0  # mincore over Flash Next's 70 GB takes about a second; what is resident changes slowly
 F16_BYTES = 2
 F32_BYTES = 4
 MIB = 1024**2
 PAGE_IN_CORE = 1
-SHARD_NAME = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
 QWEN4_SPARSE_ATTENTION = "qwen4exp"
 QWEN4_INDEXER_ROWS = 2  # a raw and a pooled key per cell, when its keys are pooled (llama.cpp src/models/qwen4exp.cpp)
 INT8_BYTES = 1
@@ -130,16 +129,6 @@ def strata_model_memory(model: ModelSettings, files: list[ModelFileMemory], meta
         slots=1,
         prompt_cache_limit_bytes=model.strata.conversation_cache_mib * MIB if model.strata else 0,
     )
-
-
-def model_files(first_file: Path) -> list[Path]:
-    """A model split into shards is named name-00001-of-00003.gguf and so on; llama-server maps every shard."""
-    shard = SHARD_NAME.search(first_file.name)
-    if shard is None:
-        return [first_file]
-    count = int(shard.group(2))
-    stem = first_file.name[: shard.start()]
-    return [first_file.with_name(f"{stem}-{number:05d}-of-{count:05d}.gguf") for number in range(1, count + 1)]
 
 
 def resident_bytes(path: Path) -> int:
