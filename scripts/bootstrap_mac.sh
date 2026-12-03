@@ -56,6 +56,7 @@ if [[ -n "$FROM" ]]; then
         exit 1
     }
     [[ -n "$REPO" ]] || REPO="$(sed -n 's/^repo=//p' "$FROM/manifest.txt")"
+    RESTORED_MARKER="$FROM/restored.txt"
 fi
 [[ -n "$REPO" ]] || {
     echo "--repo is required without an export folder" >&2
@@ -161,14 +162,21 @@ run mkdir -p "$LOG_DIR/exchanges"
 if [[ -n "$FROM" ]]; then
     step "restoring from $FROM ($(sed -n 's/^from_mac=//p' "$FROM/manifest.txt"), exported $(sed -n 's/^exported_at=//p' "$FROM/manifest.txt"))"
     # An earlier run that finished removed the secrets from the folder (section 8), so each part is restored only while it is there.
-    if [[ -f "$FROM/env" ]]; then
-        echo "    .env"
-        restore_keeping_backup "$FROM/env" "$TARGET_DIR/.env"
-        run chmod 600 "$TARGET_DIR/.env"
-    fi
-    if [[ -d "$FROM/app-support" ]]; then
-        echo "    API keys, the harness database and the Brave spend log"
-        restore_keeping_backup "$FROM/app-support" "$APP_SUPPORT_DIR"
+    # .env and the app support folder are restored once per export: later steps write to both (ha_setup.py records the Wyoming entries it makes
+    # in .env), and restoring them again on a rerun would put the old entry ids back, so the next integrations step would make another pair.
+    if [[ -f "$RESTORED_MARKER" ]]; then
+        echo "    .env and the API keys: restored on an earlier run ($(cat "$RESTORED_MARKER")); this Mac's copies are kept"
+    else
+        if [[ -f "$FROM/env" ]]; then
+            echo "    .env"
+            restore_keeping_backup "$FROM/env" "$TARGET_DIR/.env"
+            run chmod 600 "$TARGET_DIR/.env"
+        fi
+        if [[ -d "$FROM/app-support" ]]; then
+            echo "    API keys, the harness database and the Brave spend log"
+            restore_keeping_backup "$FROM/app-support" "$APP_SUPPORT_DIR"
+        fi
+        $DRY_RUN || date '+%Y-%m-%d %H:%M:%S' >"$RESTORED_MARKER"
     fi
     if [[ -d "$FROM/logs" ]]; then
         # Merged, never overwritten: a day this Mac already logged keeps its own file.

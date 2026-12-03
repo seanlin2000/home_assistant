@@ -151,6 +151,15 @@ def entity_id(registry: list[dict[str, Any]], domain: str, platform: str, needle
     return matches[0]
 
 
+def entity_of_config_entry(registry: list[dict[str, Any]], domain: str, config_entry_id: str | None) -> str:
+    """The entity of a domain that one config entry made. Home Assistant names a Wyoming entry's entities after whatever the server advertises
+    (qwen3-asr, omnivoice), so the entry's id finds them where a name would not."""
+    matches = [entry["entity_id"] for entry in registry if entry["entity_id"].startswith(f"{domain}.") and entry["config_entry_id"] == config_entry_id]
+    if config_entry_id is None or not matches:
+        raise LookupError(f"no {domain} entity belongs to config entry {config_entry_id!r}; run scripts/ha_setup.py --only integrations to make the Mac's Wyoming entries")
+    return matches[0]
+
+
 async def conversation_entity_id(ha: HomeAssistant) -> str:
     registry = await ha.ws({"type": "config/entity_registry/list"})
     return entity_id(registry, "conversation", "studio_assistant", "")
