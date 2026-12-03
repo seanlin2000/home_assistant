@@ -219,10 +219,11 @@ A match is answered with the silence marker and no model call. The exchange log 
 
 | Phrases | Rule |
 |---|---|
-| stop talking, be quiet, we're done, we are done, that's all, that's all for now | starts the transcript |
+| stop talking, be quiet, we're done, we are done, that's all, that's all for now, that's enough | starts the transcript |
 | stop, quiet, cancel | the whole first sentence |
 
 How the list and the rules were chosen:
+- **"That's enough" was added on 2026-12-03** at the user's request. Like "that's all", it also silences a sentence that goes on with a new request ("That's enough about that, what's the weather?"), and the user then asks again. **"That's good" was considered and left out:** people often say it just before a follow-up ("That's good, and tomorrow?").
 - **"Never mind" is left out** because people also use it to change the subject ("Never mind, what time is it?"). Home Assistant's built-in `HassNevermind` takes it before the agent hears it anyway.
 - **The harness decides, not the model.** Rewriting the question into "the user said nothing to you" would still cost a model call, and the model might answer anyway.
 - **A wrong match costs only a silence,** and the user asks again. Answering the room is the failure this section exists to prevent.
