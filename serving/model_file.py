@@ -1,7 +1,9 @@
 """The model's GGUF files (every shard of the model, and any drafter): check each against its pinned SHA-256, and download it from Hugging Face at its
 pinned revision."""
 
+import fcntl
 import hashlib
+import mmap
 from pathlib import Path
 
 import httpx
@@ -17,11 +19,22 @@ class ModelFileMismatch(Exception):
 
 
 def file_sha256(path: Path) -> str:
+    # Every engine start hashes every shard, Flash Next's 26.8 GiB n-gram table included, which Strata reads from the SSD a few rows at a time. Read
+    # through macOS's file cache, one check left the whole table in memory, and the dashboard counted it as the model's.
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(HASH_CHUNK_BYTES):
-            digest.update(chunk)
+    with path.open("rb", buffering=0) as handle, mmap.mmap(-1, HASH_CHUNK_BYTES) as page_aligned_buffer:
+        keep_reads_out_of_file_cache(handle.fileno())
+        with memoryview(page_aligned_buffer) as chunk:
+            while count := handle.readinto(page_aligned_buffer):
+                digest.update(chunk[:count])
     return digest.hexdigest()
+
+
+def keep_reads_out_of_file_cache(descriptor: int) -> None:
+    # macOS honours F_NOCACHE only for reads into a page-aligned buffer, hence the anonymous mapping above: with Python's own buffer, 445 of 512 MiB
+    # stayed cached. Linux has no F_NOCACHE.
+    if hasattr(fcntl, "F_NOCACHE"):
+        fcntl.fcntl(descriptor, fcntl.F_NOCACHE, 1)
 
 
 def verify_model_file(model: PinnedFile) -> None:
