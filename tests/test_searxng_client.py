@@ -1,5 +1,5 @@
-"""The SearXNG client keeps a minimum gap between live requests so the upstream engines do not rate-limit a burst, never delays cached queries, and passes
-a time range on to SearXNG."""
+"""The SearXNG client keeps a minimum gap between live requests so the upstream engines do not rate-limit a burst, never delays cached queries, passes
+a time range on to SearXNG, and asks once more, without caching, when an engine's CAPTCHA left a search empty."""
 
 import logging
 from datetime import UTC, date, datetime
@@ -13,7 +13,7 @@ import web_search_mcp.search_engines
 from web_search_mcp.brave_client import BraveClient, BraveFailure, brave_failures, count_live_search, note_brave_failure, searches_by_month
 from web_search_mcp.query_cache import QueryCache, search_key
 from web_search_mcp.search_engines import FallbackSearch, configured_search
-from web_search_mcp.searxng_client import SearchResult, SearxngClient, warn_about_unresponsive_engines
+from web_search_mcp.searxng_client import SEARCH_LOCALE, SearchResult, SearxngClient, warn_about_unresponsive_engines
 from web_search_mcp.settings import SearchSettings
 
 
@@ -78,6 +78,13 @@ async def test_a_time_range_reaches_searxng_and_is_cached_apart_from_the_plain_q
     await client.search("fed funds rate", "week")
     assert [request.url.params.get("time_range") for request in requests] == ["week", None]
     assert search_key(" Fed Funds Rate", None) == "search:fed funds rate"
+
+
+async def test_searches_ask_for_a_locale_with_a_region_so_duckduckgo_does_not_answer_with_a_captcha(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[httpx.Request] = []
+    client = client_with(FakeTime(), monkeypatch, gap=0.0, seen_requests=requests)
+    await client.search("knicks schedule")
+    assert requests[0].url.params["language"] == SEARCH_LOCALE == "en-US"
 
 
 async def test_an_empty_or_unknown_time_range_searches_without_a_filter_and_case_does_not_matter(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -230,3 +237,47 @@ def test_the_failures_file_keeps_the_newest_fifty_and_skips_lines_it_cannot_read
     assert failures[-1] == BraveFailure(at=datetime(2026, 11, 15, 12, 54, tzinfo=UTC), reason="HTTP 502")
     failures_file.write_text(failures_file.read_text() + "garbled line\n")
     assert len(brave_failures(failures_file)) == 50
+
+
+BLOCKED_REPLY = {"results": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"]]}
+EMPTY_REPLY = {"results": [], "unresponsive_engines": []}
+ANSWERED_REPLY = {"results": [{"title": "t", "url": "http://example.com", "content": "c", "engines": ["duckduckgo"], "score": 1.0}], "unresponsive_engines": []}
+
+
+def client_replying(replies: list[dict], monkeypatch: pytest.MonkeyPatch, cache_dir: str, fake: FakeTime | None = None) -> tuple[SearxngClient, list[httpx.Request]]:
+    """A client whose SearXNG gives the replies in order, one per request, and the list of requests it was sent."""
+    requests: list[httpx.Request] = []
+    pending = list(replies)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=pending.pop(0))
+
+    transport = httpx.MockTransport(answer)
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_async_client(transport=transport, **kwargs))
+    clock = fake or FakeTime()
+    return SearxngClient(SearchSettings(min_seconds_between_searches=0.0), QueryCache(cache_dir), clock=clock.clock, sleep=clock.sleep), requests
+
+
+async def test_a_captcha_with_no_results_is_asked_once_more_and_the_answer_is_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = FakeTime()
+    client, requests = client_replying([BLOCKED_REPLY, ANSWERED_REPLY], monkeypatch, str(tmp_path), fake)
+    assert [result.url for result in await client.search("knicks schedule")] == ["http://example.com"]
+    assert [result.url for result in await client.search("knicks schedule")] == ["http://example.com"]
+    assert len(requests) == 2
+    assert fake.slept == [SearchSettings().blocked_retry_seconds]
+
+
+async def test_a_search_still_blocked_after_the_retry_returns_nothing_and_is_not_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    client, requests = client_replying([BLOCKED_REPLY, BLOCKED_REPLY, ANSWERED_REPLY], monkeypatch, str(tmp_path))
+    assert await client.search("knicks schedule") == []
+    assert len(await client.search("knicks schedule")) == 1
+    assert len(requests) == 3
+
+
+async def test_an_empty_answer_with_every_engine_answering_is_not_retried_and_is_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    client, requests = client_replying([EMPTY_REPLY], monkeypatch, str(tmp_path))
+    assert await client.search("zzqx nonsense") == []
+    assert await client.search("zzqx nonsense") == []
+    assert len(requests) == 1

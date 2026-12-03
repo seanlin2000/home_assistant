@@ -4,8 +4,9 @@ use_default_settings:
   engines:
     # One front door per independent index, measured on 2026-10-09. DuckDuckGo serves Bing's index. Bing's own engine is left out: without a
     # browser it answers many queries with results for the first word only ("best hiking trails" gives Best Buy), from Docker and from the Mac
-    # alike. Brave has its own index but answers this address "too many requests"; it stays in case that lifts. Google's index has no working
-    # door: SearXNG's google engine calls a retired endpoint, and the image marks startpage inactive (proof-of-work CAPTCHA).
+    # alike. Brave has its own index; the 2026.10 image's brave engine was answered "too many requests" from the first query, the 2026.12 one is
+    # answered (2026-12-03). Google's index has no working door: SearXNG's google engine calls a retired endpoint, and the image marks startpage
+    # inactive (proof-of-work CAPTCHA). The "duckduckgo web" engine is left out: DuckDuckGo answers its first-page request with HTTP 202.
     keep_only:
       - duckduckgo
       - brave
@@ -14,6 +15,8 @@ use_default_settings:
 general:
   instance_name: "studio-search"
   debug: false
+  # The 2026.12 image will not load the wikipedia engine without a contact address for Wikimedia's robot policy.
+  contact_url: "https://github.com/seanlin2000/home_assistant"
 
 server:
   # The secret is injected from the SEARXNG_SECRET environment variable (see docker-compose.yml).
@@ -33,3 +36,8 @@ search:
 outgoing:
   request_timeout: 6.0
   max_request_timeout: 10.0
+
+engines:
+  # The 2026.12 image ships brave switched off; keep_only selects engines but does not switch them on.
+  - name: brave
+    disabled: false
