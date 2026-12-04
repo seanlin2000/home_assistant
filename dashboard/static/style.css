@@ -434,3 +434,43 @@ tr.pron-confirming td { background: var(--bad-bg); }
 .pron-changes { margin-top: 4px; font-size: 12.5px; color: var(--ink-2); }
 .pron-changes .added { color: var(--good); }
 .pron-changes .removed { color: var(--bad); }
+
+/* Music: finding music, its albums and podcasts, and the shortcut form on the left; trying a phrase, the names and the saved versions on the right.
+   The editor pieces it shares with Pronunciation (inputs, table, banners, history) keep their pron- names. */
+.badge.good { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+.music-column { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.music-form { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; padding: 10px 12px; border-radius: 10px; background: var(--sunken); }
+.music-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--ink-3); }
+.music-form .music-field { flex: 1 1 180px; }
+.music-pills { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.music-pill { font: inherit; border: 1px solid var(--border); background: var(--panel); border-radius: 999px; padding: 3px 12px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; min-height: 30px; }
+.music-pill:hover { background: var(--hover); }
+.music-pill.on { background: var(--send-bg); color: var(--send-ink); border-color: var(--send-bg); }
+.music-list { display: flex; flex-direction: column; }
+.music-item { display: flex; align-items: center; gap: 12px; padding: 7px 6px; border-top: 1px solid var(--border); }
+.music-item:first-child { border-top: 0; }
+.music-item:hover { background: var(--sunken); }
+.music-item.chosen { background: var(--hover); }
+.music-cover { width: 40px; height: 40px; flex: none; border-radius: 6px; background: var(--sunken); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--ink-3); object-fit: cover; }
+.music-number { width: 28px; flex: none; text-align: right; font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.music-item-text { flex: 1; min-width: 0; }
+.music-item-name { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-item-line { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-actions { display: flex; gap: 4px; flex: none; }
+.music-open-head, .music-chosen { display: flex; align-items: center; gap: 12px; }
+.music-chosen { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); }
+.music-inline { display: flex; gap: 8px; align-items: center; }
+.music-inline .pron-input, .music-inline .pron-search { flex: 1; max-width: none; }
+.music-checks { display: flex; flex-direction: column; gap: 4px; }
+.music-checks:empty { display: none; }
+.music-check { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+.music-check-phrase { font-family: var(--mono); font-size: 12.5px; }
+.music-check-why { color: var(--ink-2); font-size: 12.5px; }
+.music-said { display: flex; flex-direction: column; gap: 1px; font-family: var(--mono); font-size: 12.5px; }
+.music-banner { background: var(--sunken); color: var(--ink-2); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.music-banner.good { color: var(--good); }
+.music-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.music-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: var(--panel); border-radius: 999px; padding: 1px 4px 1px 11px; font-size: 12.5px; }
+.music-chip button { border: 0; background: none; cursor: pointer; color: var(--ink-3); border-radius: 999px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+.music-chip button:hover { background: var(--hover); color: var(--ink); }
+.music-result { font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--sunken); display: flex; flex-direction: column; gap: 2px; }

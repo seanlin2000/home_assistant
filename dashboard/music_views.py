@@ -412,10 +412,13 @@ def described_match(sentence: str, result: dict | None, shortcuts: list[Shortcut
 def trigger_match(sentence: str, template: str, shortcuts: list[Shortcut]) -> SentenceMatch:
     owner = next((shortcut for shortcut in shortcuts if phrase_key(template) in {phrase_key(phrase) for phrase in shortcut.phrases}), None)
     if owner is not None:
-        return SentenceMatch(sentence=sentence, kind="shortcut", detail=f"Plays {owner.name} ({owner.kind.lower()}, {owner.line}).")
+        plays = f"the latest episode of {owner.name}" if owner.latest_episode else f"{owner.name} ({owner.kind.lower()}, {owner.line})"
+        return SentenceMatch(sentence=sentence, kind="shortcut", detail=f"Plays {plays}.")
     return SentenceMatch(sentence=sentence, kind="sentence", detail=f"Another automation's sentence: {template}")
 
 
 def first_problem(error: ValidationError) -> str:
+    """The message alone, without pydantic's "Value error, " prefix: the page shows it as a sentence."""
     problem = error.errors(include_url=False)[0]
-    return f"{'.'.join(str(part) for part in problem['loc'])}: {problem['msg']}" if problem["loc"] else problem["msg"]
+    message = problem["msg"].removeprefix("Value error, ")
+    return f"{'.'.join(str(part) for part in problem['loc'])}: {message}" if problem["loc"] else message

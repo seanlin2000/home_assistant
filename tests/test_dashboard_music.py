@@ -163,7 +163,7 @@ async def test_a_phrase_another_automation_answers_is_refused_but_its_own_old_ph
 
     assert clash.status_code == 422 and "another automation" in clash.json()["error"]
     assert kept.status_code == 200
-    assert repeated.status_code == 422 and "already plays" in repeated.json()["error"]
+    assert repeated.status_code == 422 and repeated.json()["error"].startswith("“Play my eill song” already plays")
 
 
 async def test_a_phrase_with_sentence_syntax_never_reaches_home_assistant(tmp_path: Path) -> None:
