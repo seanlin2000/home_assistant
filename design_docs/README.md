@@ -53,6 +53,7 @@ Start with `00_system_overview.md`: `v1/` for the assistant as built, `v2/` for 
 | `05_voice_pipeline.md` | Wake word, microphone, speech to text, text to speech |
 | `06_home_assistant_core.md` | The orchestrator everything plugs into |
 | `07_music_spotify.md` | Voice-controlled Spotify playback |
+| `07_music.md` | Music by voice on the Sonos through Music Assistant and Spotify, shortcuts and speech names from the dashboard's Music tab, ducking (v2) |
 | `08_hardware_and_deployment.md` | The always-on Mac and where each service runs |
 | `09_dev_environment.md` | Virtual environment, pinned dependencies, how to run things |
 | `10_operations.md` | Running, updating, watching, and debugging the headless Mac mini from the laptop (v1 only; added after the design was frozen) |
