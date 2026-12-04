@@ -1,0 +1,42 @@
+(version 1)
+; The sandbox the curl_cffi helper runs in (impersonate/fetch_helper.py). It holds a native library that is updated automatically, so it is given
+; only what reading a web page needs: no project files, no home folder, no Keychain, no writes, no other programs, no connections to this Mac, and
+; nothing out but HTTPS and DNS. tests/test_impersonate_sandbox.py checks the file, program and connection refusals. A denial shows in
+; `log show --predicate 'sender == "Sandbox"'`.
+;
+; Parameters (utils/impersonate_utils.py passes them): PYTHON, the interpreter's real path; PYTHON_HOME, the interpreter's installation;
+; ENVIRONMENT, .venv-impersonate; HELPER_DIR, this folder.
+
+(deny default)
+
+(allow process-exec (literal (param "PYTHON")))
+
+; Contents may be read only here; names and sizes (metadata) anywhere, which Python's start-up needs.
+(allow file-read-metadata)
+(allow file-read*
+    (literal "/")
+    (subpath "/System")
+    (subpath "/usr/lib")
+    (subpath "/usr/share")
+    (subpath "/private/var/db/timezone")
+    (subpath "/Library/Preferences/Logging")
+    (subpath "/private/etc/ssl")
+    (literal "/private/etc/resolv.conf")
+    (literal "/private/var/run/resolv.conf")
+    (literal "/private/etc/hosts")
+    (subpath (param "PYTHON_HOME"))
+    (subpath (param "ENVIRONMENT"))
+    (subpath (param "HELPER_DIR"))
+    (literal "/dev/null")
+    (literal "/dev/urandom")
+    (literal "/dev/random"))
+(allow file-write-data (literal "/dev/null"))
+(allow sysctl-read)
+
+; curl_cffi's own resolver (c-ares) asks macOS for the DNS servers, then queries them itself.
+(allow mach-lookup (global-name "com.apple.SystemConfiguration.DNSConfiguration"))
+(allow network-outbound (remote udp "*:53") (remote tcp "*:53"))
+
+; HTTPS to any host, never to this Mac.
+(allow network-outbound (remote tcp "*:443"))
+(deny network-outbound (remote ip "localhost:*"))

@@ -12,11 +12,11 @@ from datetime import datetime
 
 import httpx
 
-from restaurants_mcp.michelin import MichelinGuide, MichelinPageUnreadable, MichelinUnavailable
+from restaurants_mcp.michelin import HEADERS, MichelinGuide, MichelinPageUnreadable, MichelinUnavailable
 from restaurants_mcp.michelin_pages import RestaurantPage
 from restaurants_mcp.restaurants import Restaurant
 from restaurants_mcp.settings import RestaurantsSettings
-from utils.browser_utils import chosen_user_agent
+from utils.impersonate_utils import ImpersonatingTransport
 from utils.snapshot_utils import DatedSnapshot, SnapshotMissing, read_snapshot, write_snapshot
 from web_search_mcp.url_guard import Resolver, system_resolver
 
@@ -49,10 +49,10 @@ class DescriptionReader:
         return cache if cache.refreshed_at == snapshot_refreshed_at else DescriptionCache(refreshed_at=snapshot_refreshed_at, pages={})
 
     async def read_pages(self, urls: list[str]) -> dict[str, RestaurantPage]:
-        headers = {"User-Agent": chosen_user_agent(self.settings.user_agent), "Accept-Language": "en-US,en;q=0.9"}
         at_once = asyncio.Semaphore(self.settings.pages_read_at_once)
         unpaced = self.settings.model_copy(update={"seconds_between_requests": 0.0})  # the semaphore spaces these reads, not a pause before each
-        async with httpx.AsyncClient(timeout=self.settings.timeout_seconds, follow_redirects=False, headers=headers, transport=self.transport) as client:
+        transport = self.transport or ImpersonatingTransport()  # no upgrade here: an answer cannot wait for one; the next refresh makes it
+        async with httpx.AsyncClient(timeout=self.settings.timeout_seconds, follow_redirects=False, headers=HEADERS, transport=transport) as client:
             guide = MichelinGuide(client, unpaced, self.resolver)
             pages = await asyncio.gather(*(self.read_page(guide, url, at_once) for url in urls))
         return {url: page for url, page in zip(urls, pages) if page is not None}
