@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from utils.revisioned_store_utils import RevisionedStore, StorePaths
+from utils.revisioned_store_utils import LiveCopy, RevisionedStore, StorePaths
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 LIVE_DIR = Path.home() / "Library" / "Application Support" / "studio-assistant" / "music"
@@ -128,6 +128,11 @@ def shortcut_store(live_dir: Path = LIVE_DIR, versioned_dir: Path = VERSIONED_DI
 def name_store(live_dir: Path = LIVE_DIR, versioned_dir: Path = VERSIONED_DIR) -> RevisionedStore[SpeechNames]:
     paths = StorePaths(live_dir / NAMES_FILE, live_dir / "history" / "names", versioned_dir / NAMES_FILE)
     return RevisionedStore(paths, SpeechNames, SpeechNames(revision=0, names=[]))
+
+
+def live_names(names_limit: int, live_dir: Path = LIVE_DIR, versioned_dir: Path = VERSIONED_DIR) -> LiveCopy[SpeechNames, list[str]]:
+    """The names the speech recognizer is given, reread on each save; capped here too, so a hand-edited list cannot slow every question."""
+    return LiveCopy(name_store(live_dir, versioned_dir), lambda saved: saved.names[:names_limit], [])
 
 
 def versioned_json(snapshot: MusicShortcuts | SpeechNames) -> str:
