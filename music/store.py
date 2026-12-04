@@ -25,8 +25,9 @@ PLAIN_NAME = re.compile(r"^[^\W_](?:[^\W_]|['’ .-])*$")
 MAX_PHRASE_CHARACTERS = 80
 MAX_PHRASES = 10
 MAX_NAME_CHARACTERS = 40
-# Music Assistant's item address, provider://type/id, such as spotify://track/6rqhFgbbKwnb9MLmUQDhG6 or library://album/12.
-MUSIC_URI = re.compile(r"^[a-z0-9_-]+://(track|album|playlist|artist|podcast|podcast_episode|audiobook|radio)/[^\s/]+$")
+# Music Assistant's item address, provider://type/id. The provider is its instance id, mixed case, as Music Assistant 2.10 returns it:
+# spotify--uq5N3SwD://track/22FsKMzFscq0bNef77f7vH, or library://album/12.
+MUSIC_URI = re.compile(r"^[A-Za-z0-9_-]+://(track|album|playlist|artist|podcast|podcast_episode|audiobook|radio)/[^\s/]+$")
 MusicKind = Literal["Song", "Album", "Playlist", "Artist", "Podcast", "Episode"]
 
 
