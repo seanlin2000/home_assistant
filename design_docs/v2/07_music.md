@@ -72,7 +72,12 @@ Home Assistant's own Spotify integration is not used: Spotify's Web API cannot c
 1. In the Sonos app: put the speaker on the home Wi-Fi, name its room, update it, and turn on UPnP. Reserve its address on the router.
 2. In Home Assistant: confirm the discovered Sonos integration, then add the Music Assistant integration with "Use the official Music Assistant app" ticked, so Home Assistant installs the app.
 3. In Music Assistant: add Spotify under Settings → Music Sources, and approve the sign-in from the Spotify app on a phone on the same Wi-Fi. Add iTunes Podcast Search the same way.
-4. In Music Assistant: create a long-lived token for the dashboard and store it in the Keychain (3.7).
+4. In Music Assistant: create a long-lived token for the dashboard, then store it in the Studio's Keychain (3.7), in Terminal on the Studio:
+
+   ```
+   security add-generic-password -U -s studio-assistant -a music-assistant-token -w
+   ```
+
 5. Put the puck and the Music Assistant player for the Sonos in the same area.
 
 `scripts/ha_setup.py` does the rest through Home Assistant's API, in a new `music` step: the two automations of 3.4 and 3.5, and which players Assist sees (3.3). Signing in to Spotify needs a phone, so it stays by hand.
@@ -222,7 +227,7 @@ How each reaches Home Assistant and Music Assistant:
 - **Writing the automation.** `POST /api/config/automation/config/music_shortcuts` with the whole automation. Home Assistant validates it, writes it to its automations file, and reloads that one automation. The endpoint needs an admin token; `HA_TOKEN` is the owner's.
 - **When Home Assistant does not answer**, the live copy is still saved and the page says the automation is not in Home Assistant yet, with a button to try again. When the dashboard starts, it compares Home Assistant's automation with the live copy and rewrites it if they differ, so a rebuilt Home Assistant gets its shortcuts back.
 - **Checking a phrase** uses the websocket command behind Developer tools → Assist, `conversation/agent/homeassistant/debug`. It only recognises: a sentence trigger comes back as `source: trigger` with the matched sentence, a built-in sentence as `source: builtin` with its intent and slots, and nothing runs. `/api/conversation/process` would run the match, so it is not used.
-- **Podcast episodes.** Home Assistant's Music Assistant browser leaves podcasts out ("we cannot browse their episodes"), so the dashboard asks Music Assistant directly: `music/podcasts/podcast_episodes` on its HTTP API (port 8095), newest first, with an optional title search. Music Assistant's long-lived tokens last a year. The token lives in the Keychain under `studio-assistant-music-assistant`, as doc 12 §3.9 asks of new credentials, and never reaches the browser.
+- **Podcast episodes.** Home Assistant's Music Assistant browser leaves podcasts out ("we cannot browse their episodes"), so the dashboard asks Music Assistant directly: `music/podcasts/podcast_episodes` on its HTTP API (port 8095), newest first, with an optional title search. Music Assistant's long-lived tokens last a year. The token lives in the Keychain (service `studio-assistant`, account `music-assistant-token`, beside the Brave and Finnhub keys), as doc 12 §3.9 asks of new credentials, and never reaches the browser.
 - **The play and search calls** run as Home Assistant actions on the Music Assistant player; the dashboard calls nothing on Spotify itself.
 
 ### 3.8 Names for the speech recognizer

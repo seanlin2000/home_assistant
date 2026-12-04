@@ -7,7 +7,6 @@ one tab can never quietly undo another's edit; the page reloads and shows the ne
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -17,7 +16,6 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from utils.pronunciation_utils import (
-    HISTORY_NAME,
     LIVE_DIR,
     VERSIONED_DIR,
     Pronunciation,
@@ -27,6 +25,7 @@ from utils.pronunciation_utils import (
     SnapshotMissing,
     matching_key,
 )
+from utils.revisioned_store_utils import revision_of, saved_time
 
 Speak = Callable[[str, str], Awaitable[bytes]]  # (text, voice) -> WAV bytes
 NAME = re.compile(r"^[a-z0-9_]+$")
@@ -207,7 +206,7 @@ def dictionary_view(store: PronunciationStore) -> DictionaryView:
         model=store.model,
         voice=store.voice,
         revision=dictionary.revision,
-        source=source_name(store),
+        source=store.source_name(),
         entries=sorted(dictionary.entries, key=lambda entry: matching_key(entry.written)),
         git_revision=in_git.revision if in_git else None,
         in_git=in_git is not None and entry_pairs(in_git) == entry_pairs(dictionary),
@@ -215,16 +214,9 @@ def dictionary_view(store: PronunciationStore) -> DictionaryView:
     )
 
 
-def source_name(store: PronunciationStore) -> str:
-    path = store.source_path()
-    if path is None:
-        return "empty"
-    return {store.live_path: "live", store.versioned_path: "git"}.get(path, "history")
-
-
 def saved_versions(store: PronunciationStore) -> list[SavedVersion]:
     """Newest first, each with what it changed from the version before it; the oldest kept version has nothing to compare with."""
-    versions = [(path, store.read_version(int(HISTORY_NAME.match(path.name).group(1)))) for path in store.history_paths()]
+    versions = [(path, store.read_version(revision_of(path))) for path in store.history_paths()]
     described, earlier = [], None
     for path, version in versions:
         pairs = entry_pairs(version)
@@ -243,10 +235,6 @@ def changes_between(earlier: set[tuple[str, str]] | None, later: set[tuple[str, 
 
 def entry_pairs(dictionary: PronunciationDictionary) -> set[tuple[str, str]]:
     return {(entry.written, entry.say_as) for entry in dictionary.entries}
-
-
-def saved_time(path: Path) -> str:
-    return datetime.strptime(HISTORY_NAME.match(path.name).group(2), "%Y%m%dT%H%M%S").isoformat()
 
 
 def first_problem(error: ValidationError) -> str:

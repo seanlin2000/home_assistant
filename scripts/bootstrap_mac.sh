@@ -68,9 +68,9 @@ BREWFILE="$HERE/Brewfile"
 APP_SUPPORT_DIR="$HOME/Library/Application Support/studio-assistant"
 LOG_DIR="$HOME/Library/Logs/studio-assistant"
 VM_NAME="${HAOS_VM_NAME:-Home Assistant}"
-# The API keys' Keychain items, as web_search_mcp/brave_client.py and stocks_mcp/finnhub_client.py read them. Each travels as <account>.key.
+# The API keys' Keychain items, as web_search_mcp/brave_client.py and stocks_mcp/finnhub_client.py and the dashboard's Music tab (music/music_assistant.py) read them. Each travels as <account>.key.
 KEYCHAIN_SERVICE="studio-assistant"
-KEYCHAIN_ACCOUNTS=(brave-search-api finnhub-api)
+KEYCHAIN_ACCOUNTS=(brave-search-api finnhub-api music-assistant-token)
 export PATH="/opt/homebrew/bin:$PATH"
 
 step() { printf '\n==> %s\n' "$*"; }
