@@ -3,8 +3,9 @@
 
 [home_assistant]
 # Each entity is found by itself when left empty: the one Music Assistant player, the one Sonos player, and the one Assist satellite Home Assistant
-# has. Name one here only when Home Assistant has several of that kind.
-player = ""                                  # the Music Assistant player that shortcuts and the latest-episode sentence play on
+# has. Name one here only when Home Assistant has several of that kind. Music Assistant keeps a player for every speaker it ever saw (the puck,
+# laptops and TVs), so its player for the Sonos is named.
+player = "media_player.living_room_music"    # the Music Assistant player that shortcuts and the latest-episode sentence play on
 speaker = ""                                 # the Sonos integration's player for the same speaker, which ducking turns down
 satellite = ""                               # the puck whose state ducking follows
 
