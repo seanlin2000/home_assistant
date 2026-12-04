@@ -2,6 +2,7 @@
 .venv/
 .venv-speech-lab/
 .venv-speech/
+.venv-impersonate/
 __pycache__/
 *.pyc
 .pytest_cache/

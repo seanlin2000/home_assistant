@@ -97,6 +97,12 @@ def test_services_script_change_reinstalls_agents_instead_of_individual_restarts
     assert actions("scripts/services.sh", "uv.lock") == ["sync_env", "reinstall_agents"]
 
 
+def test_the_impersonating_helpers_requirements_rebuild_its_environment_and_its_code_restarts_nothing() -> None:
+    assert actions("impersonate/requirements.txt") == ["impersonate_env"]
+    assert actions("scripts/impersonate_env.sh", "uv.lock") == ["sync_env", "impersonate_env"]
+    assert actions("impersonate/fetch_helper.py", "impersonate/sandbox.sb") == []
+
+
 def test_searxng_config_restarts_the_container_and_component_deploy_runs_last() -> None:
     assert actions("docker/searxng/settings.yml", "custom_components/studio_assistant/adapter.py", "web_search_mcp/settings.py") == [
         "restart:mcp",
