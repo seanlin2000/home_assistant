@@ -103,7 +103,7 @@ target-version = ["py312"]
 [tool.isort]
 profile = "black"
 line_length = 200
-extend_skip = [".venv-speech-lab", ".venv-speech"]
+extend_skip = [".venv-speech-lab", ".venv-speech", ".venv-impersonate"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -21,7 +21,6 @@ class RestaurantsSettings(BaseModel):
     max_words: int = 900  # ten restaurants with a sentence of description each came to about 600 words
     stale_after_days: int = 35  # a missed monthly refresh, plus a week; older than this, an answer says how old its listings are
     today: date | None = None  # the day the benchmark's snapshot was taken; set only by the benchmark
-    user_agent: str = ""  # empty sends what current Chrome sends (utils/browser_utils.py); Michelin's firewall challenges old Chrome versions
 
 
 def restaurants_settings_from_environment() -> RestaurantsSettings:

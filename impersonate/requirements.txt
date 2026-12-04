@@ -1,0 +1,3 @@
+# The oldest curl_cffi the helper accepts. scripts/impersonate_env.sh installs the newest release at least IMPERSONATE_COOLDOWN old when
+# .venv-impersonate is built, and keeps what is installed afterwards; a bot check upgrades it (utils/impersonate_utils.py).
+curl_cffi>=0.17.0
