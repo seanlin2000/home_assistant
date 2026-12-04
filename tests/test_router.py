@@ -143,8 +143,13 @@ def test_a_several_tool_directive_names_the_order_and_the_plan_and_keeps_each_ex
 
 def test_the_round_cap_grows_with_the_plan_but_never_below_the_configured_cap_or_above_six() -> None:
     one_tool = RouteDecision(route=Route.SEARCH, source="rule")
-    three_tools = RouteDecision(route=Route.SEARCH, also=[Route.WEATHER, Route.CALCULATE], source="rule")
+    three_tools = RouteDecision(route=Route.SEARCH, also=[Route.WEATHER, Route.SPORTS], source="rule")
     assert tool_round_cap(one_tool, 4) == 4 and tool_round_cap(three_tools, 2) == 4 and tool_round_cap(three_tools, 9) == 6 and tool_round_cap(None, 4) == 4
+
+
+def test_a_planned_calculation_takes_no_round_from_the_cap() -> None:
+    search_weather_and_calculate = RouteDecision(route=Route.SEARCH, also=[Route.WEATHER, Route.CALCULATE], source="rule")
+    assert tool_round_cap(search_weather_and_calculate, 2) == 3
 
 
 def test_a_missing_forecast_tool_turns_weather_into_search_without_repeating_search() -> None:

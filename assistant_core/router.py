@@ -379,6 +379,7 @@ def several_tools_directive(routes: list[Route], plan: str) -> str:
 
 
 def tool_round_cap(decision: RouteDecision | None, configured_rounds: int) -> int:
-    """One round per planned tool plus one to answer, never below the configured cap and never above six (design doc v2/04 section 3.3)."""
-    planned = len(decision.tool_routes) if decision else 0
+    """One round per planned tool plus one to answer, never below the configured cap and never above six (design doc v2/04 section 3.3).
+    A planned calculation takes no round from the cap: the agent loop gives calculator-only rounds their own ceiling."""
+    planned = len([route for route in decision.tool_routes if route != Route.CALCULATE]) if decision else 0
     return min(MAX_TOOL_ROUNDS, max(configured_rounds, planned + 1))
