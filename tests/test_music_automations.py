@@ -1,5 +1,6 @@
 """The music automations ha_setup.py writes, and how the entities they name are found."""
 
+import jinja2
 import pytest
 
 from music.automations import ACTIVE_SATELLITE_STATES, DUCKING_ID, LATEST_EPISODE_ID, ducking_automation, latest_episode_automation
@@ -81,8 +82,30 @@ def test_ducking_follows_the_puck_and_turns_down_the_sonos_player() -> None:
     lower, wait, restore = automation["actions"]
     assert lower["data"] == {"volume_level": 0.1}
     assert wait == {"wait_template": "{{ is_state('assist_satellite.puck', 'idle') }}", "timeout": {"seconds": 180}}
-    assert restore["data"] == {"volume_level": "{{ saved_volume }}"}
-    assert {lower["target"]["entity_id"], restore["target"]["entity_id"]} == {"media_player.living_room"}
+    assert {lower["target"]["entity_id"], restore["then"][0]["target"]["entity_id"]} == {"media_player.living_room"}
+
+
+@pytest.mark.parametrize(
+    ("volume_when_idle", "volume_after"),
+    [
+        (0.10, 0.28),  # nothing said about the volume: the saved volume comes back
+        (0.08, 0.26),  # "volume down" while ducked: Music Assistant's step of two points, taken from the saved volume
+        (0.12, 0.30),  # "volume up"
+        (0.40, None),  # "set the volume to 40%": kept as set
+        (None, None),  # the speaker went unavailable: nothing is set
+    ],
+)
+def test_after_ducking_a_volume_command_heard_while_ducked_is_kept(volume_when_idle: float | None, volume_after: float | None) -> None:
+    restore = ducking_automation(ENTITIES, DUCKING)["actions"][-1]
+
+    assert home_assistant_template(restore["if"][0]["value_template"], volume_when_idle) == str(volume_after is not None)
+    if volume_after is not None:
+        assert float(home_assistant_template(restore["then"][0]["data"]["volume_level"], volume_when_idle)) == pytest.approx(volume_after)
+
+
+def home_assistant_template(template: str, speaker_volume: float | None) -> str:
+    """Home Assistant's templates are Jinja with state_attr added; the ducked volume was saved at 0.28."""
+    return jinja2.Environment().from_string(template).render(saved_volume=0.28, state_attr=lambda entity, attribute: speaker_volume)
 
 
 def test_ducking_skips_a_speaker_already_at_or_below_the_ducked_volume() -> None:

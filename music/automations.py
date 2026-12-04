@@ -13,12 +13,15 @@ SHORTCUTS_ID = "music_shortcuts"
 TEMPLATE_CHARACTERS = str.maketrans("", "", "{}%#")
 # The puck leaves idle when the wake word is heard and returns once the answer, and any follow-up question, is over.
 ACTIVE_SATELLITE_STATES = ["listening", "processing", "responding"]
+# Music Assistant's "volume up" and "volume down" move the volume 1 to 3 points (its adaptive ladder, players/volume.py). A change this small while
+# ducked is a nudge, carried over to the saved volume; a larger one is a level the user set, which is kept.
+NUDGE_WINDOW = 0.05
 LATEST_EPISODE_SENTENCE = "play the (latest|newest) [episode of] {podcast}"
 
 
 def ducking_automation(entities: MusicEntities, ducking: DuckingSettings) -> dict[str, Any]:
     """Only the volume is saved and put back. Sonos's snapshot and restore would restart the source, which cuts off a Bluetooth stream, and there
-    is no "is playing" condition, so Bluetooth and AirPlay audio are ducked too."""
+    is no "is playing" condition, so Bluetooth and AirPlay audio are ducked too. A volume command heard while ducked is kept (volume_after_ducking)."""
     return {
         "id": DUCKING_ID,
         "alias": "Duck the Sonos while Jarvis listens or speaks",
@@ -30,9 +33,18 @@ def ducking_automation(entities: MusicEntities, ducking: DuckingSettings) -> dic
         "actions": [
             set_volume(entities.speaker, ducking.volume),
             {"wait_template": f"{{{{ is_state('{entities.satellite}', 'idle') }}}}", "timeout": {"seconds": ducking.limit_seconds}},
-            set_volume(entities.speaker, "{{ saved_volume }}"),
+            volume_after_ducking(entities.speaker, ducking.volume),
         ],
     }
+
+
+def volume_after_ducking(speaker: str, ducked_volume: float) -> dict[str, Any]:
+    """The saved volume plus whatever the user nudged it by while ducked ("volume down" gives the saved volume less a step); a volume set further
+    from the ducked one ("set the volume to 40%") stays as set."""
+    settled = f"state_attr('{speaker}', 'volume_level')"
+    nudged = f"{settled} is number and ({settled} - {ducked_volume}) | abs <= {NUDGE_WINDOW}"
+    restored = f"([[saved_volume + {settled} - {ducked_volume}, 0] | max, 1] | min) | round(2)"
+    return {"if": [{"condition": "template", "value_template": f"{{{{ {nudged} }}}}"}], "then": [set_volume(speaker, f"{{{{ {restored} }}}}")]}
 
 
 def set_volume(speaker: str, volume_level: float | str) -> dict[str, Any]:
