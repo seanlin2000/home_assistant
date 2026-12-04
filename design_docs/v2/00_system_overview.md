@@ -13,7 +13,7 @@ v1 built a voice assistant whose text-in, text-out path works end to end: a spok
 
 Security outranks all four. Every new capability is designed around one assumption: a web page, email, or post will sometimes talk the model into something, so code, not the model, decides what reaches memory and what leaves the house (doc 12).
 
-v2 holds only the docs that change or are new. Voice, Home Assistant, music, and the development environment are unchanged; their v1 docs still apply.
+v2 holds only the docs that change or are new. Voice, Home Assistant, and the development environment are unchanged; their v1 docs still apply. Music is rewritten in doc 07 for the Sonos that arrived on 2026-12-03.
 
 ## 2. Diagram
 
@@ -102,7 +102,7 @@ v2 holds only the docs that change or are new. Voice, Home Assistant, music, and
 | 04 Agent harness | [04_agent_harness.md](04_agent_harness.md) | v1/04 | A Mac service; several tools per question; a context budget per model |
 | 05 Voice pipeline | | v1/05 still applies | Unchanged |
 | 06 Home Assistant core | | v1/06 still applies | Unchanged, apart from the thin client (doc 04) |
-| 07 Music | | v1/07 still applies | Unchanged |
+| 07 Music | [07_music.md](07_music.md) | v1/07 | Music Assistant plays Spotify on the Sonos with no Home Assistant Spotify integration; shortcuts and a speech word list made in the dashboard's Music tab; ducking while Jarvis listens and speaks |
 | 08 Hardware and deployment | [08_hardware_and_deployment.md](08_hardware_and_deployment.md) | v1/08 | Who can reach which port; the memory budget; moving to the new Mac |
 | 09 Dev environment | | v1/09 still applies | Unchanged; new packages are listed in each doc |
 | 10 Operations | [10_operations.md](10_operations.md) | v1/10 | llama-server and the harness as services; what a deploy restarts; new health checks; backing up the notes |
@@ -122,7 +122,7 @@ v2 holds only the docs that change or are new. Voice, Home Assistant, music, and
 | Agent harness | 04 | `assistant_core` plus a new service on the Mac; thin Home Assistant component | Yes |
 | Voice pipeline | v1/05 | Voice PE puck, Wyoming, Whisper on MLX, Kokoro | Config |
 | Home Assistant | v1/06 | Home Assistant OS in a UTM VM | Config |
-| Music | v1/07 | Spotify, Music Assistant, Sonos | Config |
+| Music | 07 | Spotify, Music Assistant, Sonos, the dashboard's Music tab | Yes |
 | Hardware | 08 | Mac mini or Mac Studio, launchd, Docker Desktop, UTM | Config |
 | Operations | 10 | `scripts/services.sh`, `ops/` | Yes |
 | Memory | 11 | Markdown notes viewed in Obsidian, SQLite full-text index | Yes |
@@ -163,6 +163,7 @@ v1's boundary still holds: audio, transcripts, the model, and inference stay on 
 | Search queries | As in v1, plus a guard: no query or URL may carry a private detail from memory that you did not say yourself in that exchange (doc 12). |
 | Subway stations | MTA sees the Studio fetch its whole feeds, never which station you asked about: stations are matched on the Mac (doc 15). |
 | Stock quotes | Finnhub sees which companies and tickers are asked about, under the assistant's own key (doc 16). |
+| Music | Spotify sees what you search for and play, through Music Assistant; the browser loads cover art from Spotify's image servers; Apple sees podcast searches (doc 07). |
 | Gmail, calendar, X, bank | After the new Mac, each under its own least-privilege access (doc 14). |
 
 ## 9. Milestones
