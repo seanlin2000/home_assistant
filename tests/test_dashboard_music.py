@@ -16,7 +16,7 @@ from music.store import MusicShortcuts, Shortcut, shortcut_store
 from ops.pipeline_runs import PipelineRunLog
 
 SAME_SITE = {"origin": "http://mac.lan:8775"}
-PLAYER = "media_player.living_room_2"
+PLAYER = "media_player.living_room_music"  # the player config/music.toml names
 REGISTRY = [
     {"entity_id": "media_player.living_room", "platform": "sonos"},
     {"entity_id": PLAYER, "platform": "music_assistant"},

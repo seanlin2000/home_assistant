@@ -9,7 +9,7 @@ from music.store import MusicShortcuts, Shortcut, ShortcutDraft, SpeechNames, li
 from speech_server.settings import load_speech_settings
 from utils.revisioned_store_utils import HISTORY_VERSIONS_KEPT
 
-PLAYER = "media_player.living_room_2"
+PLAYER = "media_player.living_room_music"  # the player config/music.toml names
 PRE_ROMANCE = Shortcut(id=1, phrases=["play my eill song", "play pre romance"], uri="spotify--uq5N3SwD://track/6rqhFgbbKwnb9MLmUQDhG6", name="Pre-Romance", line="eill · Pre-Romance", kind="Song")
 DAILY = Shortcut(id=2, phrases=["play the daily"], uri="spotify--uq5N3SwD://podcast/3IM0lmZxpFAY7CwMuv9H4g", name="The Daily", line="podcast", kind="Podcast", latest_episode=True)
 

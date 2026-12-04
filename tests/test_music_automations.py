@@ -4,7 +4,7 @@ import jinja2
 import pytest
 
 from music.automations import ACTIVE_SATELLITE_STATES, DUCKING_ID, LATEST_EPISODE_ID, ducking_automation, latest_episode_automation
-from music.entities import MusicEntities, music_entities
+from music.entities import MusicEntities, music_entities, other_music_assistant_players
 from music.settings import DuckingSettings, HomeAssistantEntities, load_music_settings
 
 NOTHING_CONFIGURED = HomeAssistantEntities(player="", speaker="", satellite="")
@@ -61,6 +61,16 @@ def test_no_music_assistant_player_yet_is_refused_with_the_reason() -> None:
 
     with pytest.raises(LookupError, match="0 music_assistant entities"):
         music_entities(NOTHING_CONFIGURED, registry)
+
+
+def test_the_other_music_assistant_players_are_every_enabled_one_but_the_sonos() -> None:
+    registry = [
+        *ONE_SONOS_REGISTRY,
+        registry_entry("media_player.puck_music", "music_assistant"),
+        registry_entry("media_player.retired_tv", "music_assistant", disabled_by="user"),
+    ]
+
+    assert other_music_assistant_players(registry, "media_player.living_room_2") == ["media_player.puck_music"]
 
 
 def test_ducking_follows_the_puck_and_turns_down_the_sonos_player() -> None:

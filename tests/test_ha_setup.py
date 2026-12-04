@@ -248,16 +248,20 @@ def test_entries_made_for_another_address_are_replaced(monkeypatch: pytest.Monke
 
 
 class MusicHomeAssistant:
-    """Answers the music step's registry read and records each automation it writes and each exposure it changes."""
+    """Answers the music step's registry read and records each automation it writes, each exposure it changes, and each entity it hides or shows."""
 
-    def __init__(self, registry: list[dict[str, str]]) -> None:
+    def __init__(self, registry: list[dict[str, str | None]]) -> None:
         self.registry = registry
         self.written: dict[str, dict[str, object]] = {}
         self.exposed: list[tuple[list[str], bool]] = []
+        self.hidden_by: dict[str, str | None] = {}
 
     async def ws(self, message: dict[str, object]) -> object:
         if message["type"] == "config/entity_registry/list":
             return self.registry
+        if message["type"] == "config/entity_registry/update":
+            self.hidden_by[message["entity_id"]] = message["hidden_by"]
+            return None
         self.exposed.append((message["entity_ids"], message["should_expose"]))
         return None
 
@@ -266,20 +270,43 @@ class MusicHomeAssistant:
         return {"result": "ok"}
 
 
+# config/music.toml names the Music Assistant player; Music Assistant also keeps one for the puck and one for a laptop it once saw.
 MUSIC_REGISTRY = [
-    {"entity_id": "media_player.living_room", "platform": "sonos"},
-    {"entity_id": "media_player.living_room_2", "platform": "music_assistant"},
+    {"entity_id": "media_player.sonos_living_room", "platform": "sonos"},
+    {"entity_id": "media_player.living_room_music", "platform": "music_assistant"},
+    {"entity_id": "media_player.home_assistant_voice_puck", "platform": "music_assistant"},
+    {"entity_id": "media_player.someones_macbook", "platform": "music_assistant", "hidden_by": "user"},
     {"entity_id": "assist_satellite.puck", "platform": "esphome"},
 ]
 
 
-def test_the_music_step_writes_both_automations_and_exposes_only_the_music_assistant_player() -> None:
+def test_the_music_step_writes_both_automations_and_exposes_only_the_sonos_music_assistant_player() -> None:
     ha = MusicHomeAssistant(MUSIC_REGISTRY)
 
     asyncio.run(ha_setup.music(ha, argparse.Namespace()))
 
     assert sorted(ha.written) == ["/api/config/automation/config/music_ducking", "/api/config/automation/config/music_latest_episode"]
-    assert ha.exposed == [(["media_player.living_room_2"], True), (["media_player.living_room"], False)]
+    assert ha.exposed == [
+        (["media_player.living_room_music"], True),
+        (["media_player.sonos_living_room", "media_player.home_assistant_voice_puck", "media_player.someones_macbook"], False),
+    ]
+
+
+def test_the_music_step_hides_the_other_music_assistant_players_once() -> None:
+    ha = MusicHomeAssistant(MUSIC_REGISTRY)
+
+    asyncio.run(ha_setup.music(ha, argparse.Namespace()))
+
+    assert ha.hidden_by == {"media_player.home_assistant_voice_puck": "user"}
+
+
+def test_the_music_step_shows_the_sonos_music_assistant_player_an_earlier_run_hid() -> None:
+    registry = [{**entry, "hidden_by": "user"} if entry["entity_id"] == "media_player.living_room_music" else entry for entry in MUSIC_REGISTRY]
+    ha = MusicHomeAssistant(registry)
+
+    asyncio.run(ha_setup.music(ha, argparse.Namespace()))
+
+    assert ha.hidden_by["media_player.living_room_music"] is None
 
 
 def test_the_music_step_writes_nothing_before_music_assistant_is_set_up(capsys: pytest.CaptureFixture[str]) -> None:

@@ -36,7 +36,7 @@ from dotenv import dotenv_values, load_dotenv
 
 from assistant_service.settings import load_harness_config
 from music.automations import ducking_automation, latest_episode_automation
-from music.entities import MusicEntities, music_entities
+from music.entities import MusicEntities, music_entities, other_music_assistant_players
 from music.settings import load_music_settings
 from ops.ha_client import HomeAssistant, entity_id, entity_of_config_entry, wait_for_api
 from serving.settings import read_api_key
@@ -400,14 +400,17 @@ async def hide_weather_entities_from_assist(ha: HomeAssistant) -> None:
 
 
 async def music(ha: HomeAssistant, args: argparse.Namespace) -> None:
-    entities = music_entities_or_none(await ha.ws({"type": "config/entity_registry/list"}))
+    registry = await ha.ws({"type": "config/entity_registry/list"})
+    entities = music_entities_or_none(registry)
     if entities is None:
         return
     settings = load_music_settings()
     for automation in (ducking_automation(entities, settings.ducking), latest_episode_automation(entities)):
         await ha.post(f"/api/config/automation/config/{automation['id']}", automation)
         print(f"music: automation {automation['id']} written ({automation['alias']})")
-    await show_only_the_music_assistant_player_to_assist(ha, entities)
+    other_players = other_music_assistant_players(registry, entities.player)
+    await show_only_the_music_assistant_player_to_assist(ha, entities, other_players)
+    await hide_the_other_music_assistant_players(ha, registry, entities.player, other_players)
 
 
 def music_entities_or_none(registry: list[dict[str, Any]]) -> MusicEntities | None:
@@ -418,12 +421,25 @@ def music_entities_or_none(registry: list[dict[str, Any]]) -> MusicEntities | No
         return None
 
 
-async def show_only_the_music_assistant_player_to_assist(ha: HomeAssistant, entities: MusicEntities) -> None:
-    """Both integrations make a player for the one speaker. With only Music Assistant's exposed, "play X" never has two players of one name to
-    choose from; ducking reaches the Sonos integration's player through its automation, which does not need Assist."""
+async def show_only_the_music_assistant_player_to_assist(ha: HomeAssistant, entities: MusicEntities, other_players: list[str]) -> None:
+    """Both integrations make a player for the one speaker, and Music Assistant one more for the puck's own speaker in the same area. With only the
+    Sonos's Music Assistant player exposed, "play X" never has two players to choose from; ducking reaches the Sonos integration's player through
+    its automation, which does not need Assist."""
     await ha.ws({"type": "homeassistant/expose_entity", "assistants": ["conversation"], "entity_ids": [entities.player], "should_expose": True})
-    await ha.ws({"type": "homeassistant/expose_entity", "assistants": ["conversation"], "entity_ids": [entities.speaker], "should_expose": False})
-    print(f"music: Assist sees {entities.player}; {entities.speaker} is hidden from it")
+    hidden_from_assist = [entities.speaker, *other_players]
+    await ha.ws({"type": "homeassistant/expose_entity", "assistants": ["conversation"], "entity_ids": hidden_from_assist, "should_expose": False})
+    print(f"music: Assist sees {entities.player}; {entities.speaker} and {len(other_players)} other Music Assistant players are hidden from it")
+
+
+async def hide_the_other_music_assistant_players(ha: HomeAssistant, registry: list[dict[str, Any]], player: str, other_players: list[str]) -> None:
+    """Hidden entities still work; they only leave Home Assistant's lists and dashboards. The step hides each one once, and shows the Sonos's
+    player again should an earlier config have hidden it."""
+    hidden_by = {entry["entity_id"]: entry.get("hidden_by") for entry in registry}
+    for entity in [entity for entity in other_players if hidden_by.get(entity) is None]:
+        await ha.ws({"type": "config/entity_registry/update", "entity_id": entity, "hidden_by": "user"})
+    if hidden_by.get(player) == "user":
+        await ha.ws({"type": "config/entity_registry/update", "entity_id": player, "hidden_by": None})
+    print(f"music: {len(other_players)} other Music Assistant players are hidden from Home Assistant's lists; {player} is shown")
 
 
 # ---------------------------------------------------------------- main
