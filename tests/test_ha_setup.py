@@ -245,3 +245,48 @@ def test_entries_made_for_another_address_are_replaced(monkeypatch: pytest.Monke
 
     assert ha.removed == ["speech-1", "voice-1"]
     assert len(ha.created) == 2
+
+
+class MusicHomeAssistant:
+    """Answers the music step's registry read and records each automation it writes and each exposure it changes."""
+
+    def __init__(self, registry: list[dict[str, str]]) -> None:
+        self.registry = registry
+        self.written: dict[str, dict[str, object]] = {}
+        self.exposed: list[tuple[list[str], bool]] = []
+
+    async def ws(self, message: dict[str, object]) -> object:
+        if message["type"] == "config/entity_registry/list":
+            return self.registry
+        self.exposed.append((message["entity_ids"], message["should_expose"]))
+        return None
+
+    async def post(self, path: str, payload: dict[str, object]) -> dict[str, str]:
+        self.written[path] = payload
+        return {"result": "ok"}
+
+
+MUSIC_REGISTRY = [
+    {"entity_id": "media_player.living_room", "platform": "sonos"},
+    {"entity_id": "media_player.living_room_2", "platform": "music_assistant"},
+    {"entity_id": "assist_satellite.puck", "platform": "esphome"},
+]
+
+
+def test_the_music_step_writes_both_automations_and_exposes_only_the_music_assistant_player() -> None:
+    ha = MusicHomeAssistant(MUSIC_REGISTRY)
+
+    asyncio.run(ha_setup.music(ha, argparse.Namespace()))
+
+    assert sorted(ha.written) == ["/api/config/automation/config/music_ducking", "/api/config/automation/config/music_latest_episode"]
+    assert ha.exposed == [(["media_player.living_room_2"], True), (["media_player.living_room"], False)]
+
+
+def test_the_music_step_writes_nothing_before_music_assistant_is_set_up(capsys: pytest.CaptureFixture[str]) -> None:
+    ha = MusicHomeAssistant([entry for entry in MUSIC_REGISTRY if entry["platform"] != "music_assistant"])
+
+    asyncio.run(ha_setup.music(ha, argparse.Namespace()))
+
+    assert ha.written == {}
+    assert ha.exposed == []
+    assert "music: skipped" in capsys.readouterr().out
