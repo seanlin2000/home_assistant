@@ -27,6 +27,12 @@ def several_tool_calls_reply(*queries: str, prompt_tokens: int | None = None) ->
     return [*(ToolCallRequest(call=call) for call in calls), Completion(message=Message(role=Role.ASSISTANT, content="", tool_calls=calls), stats=stats)]
 
 
+def mixed_tool_calls_reply(*tool_names: str) -> list[LLMEvent]:
+    """One model turn asking for one call to each named tool at once."""
+    calls = [ToolCall(id=f"call_{index}", name=tool_name, arguments={"query": tool_name}) for index, tool_name in enumerate(tool_names)]
+    return [*(ToolCallRequest(call=call) for call in calls), Completion(message=Message(role=Role.ASSISTANT, content="", tool_calls=calls), stats=GenerationStats(model="fake", total_seconds=0.1))]
+
+
 def malformed_reply(raw: str = '{"query": "fed funds') -> list[LLMEvent]:
     """A turn whose only output is a tool call the client could not parse."""
     return [MalformedToolCall(raw=raw), Completion(message=Message(role=Role.ASSISTANT, content=raw), stats=GenerationStats(model="fake", total_seconds=0.1))]
