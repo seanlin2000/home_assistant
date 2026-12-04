@@ -182,16 +182,27 @@ actions:
       volume_level: "{{ ducked_volume }}"
   - wait_template: "{{ is_state('assist_satellite.living_room_puck', 'idle') }}"
     timeout: "00:03:00"
-  - action: media_player.volume_set
-    target:
-      entity_id: "{{ speaker }}"
-    data:
-      volume_level: "{{ saved_volume }}"
+  - if:
+      - condition: template
+        value_template: >-
+          {{ state_attr(speaker, 'volume_level') is number
+             and (state_attr(speaker, 'volume_level') - ducked_volume) | abs <= 0.05 }}
+    then:
+      - action: media_player.volume_set
+        target:
+          entity_id: "{{ speaker }}"
+        data:
+          volume_level: >-
+            {{ ([[saved_volume + state_attr(speaker, 'volume_level') - ducked_volume, 0] | max, 1] | min) | round(2) }}
 ```
 
 - It saves only the volume. Sonos's snapshot and restore would also restart the source, which cuts off a Bluetooth stream from the laptop.
 - It does not check that the Sonos is playing, so Bluetooth and AirPlay audio are ducked too.
 - It stays down through follow-up questions, and comes back once the puck is idle again, or after three minutes at most.
+- It keeps a volume command heard while ducked:
+  - **Nothing said about the volume:** the saved volume comes back.
+  - **"Volume down" or "volume up":** Music Assistant moves the ducked volume 1 to 3 points, and the saved volume comes back moved by the same amount.
+  - **"Set the volume to 40%":** a change of more than 5 points from the ducked volume is a level you chose, so it stays.
 - It uses the Sonos integration's player, whose volume works whatever the speaker is playing.
 
 Ducking starts only after the wake word, so "Hey Jarvis" itself has to be heard over the music. Keep the Sonos a few feet from the puck and the volume moderate. Jarvis's answers stay on the puck's speaker.
