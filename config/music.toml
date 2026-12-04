@@ -1,0 +1,20 @@
+# Music (design doc v2/07): which Home Assistant entities the music automations name, ducking, and the dashboard's Music tab.
+# Read by scripts/ha_setup.py (the music step) and the dashboard. Unknown keys are refused rather than ignored.
+
+[home_assistant]
+# Each entity is found by itself when left empty: the one Music Assistant player, the one Sonos player, and the one Assist satellite Home Assistant
+# has. Name one here only when Home Assistant has several of that kind.
+player = ""                                  # the Music Assistant player that shortcuts and the latest-episode sentence play on
+speaker = ""                                 # the Sonos integration's player for the same speaker, which ducking turns down
+satellite = ""                               # the puck whose state ducking follows
+
+[ducking]
+volume = 0.1                                 # how low the Sonos goes while Jarvis listens and speaks, 0 to 1
+limit_seconds = 180                          # the longest the Sonos stays down, should the puck never return to idle
+
+[music_assistant]
+url = "http://192.168.1.156:8095"            # Music Assistant's HTTP API, for the podcast episodes Home Assistant cannot list
+
+[tab]
+search_limit = 5                             # results of each kind a search shows
+names_limit = 100                            # the most names sent to the speech recognizer with every question

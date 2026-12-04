@@ -285,18 +285,18 @@ No new Python packages.
 
 **`config/music.toml`**, read by `ha_setup.py` and the dashboard:
 
-| Setting | Example | Purpose |
+| Setting | Default | Purpose |
 |---|---|---|
-| `player` | `media_player.living_room_music_assistant` | The Music Assistant player that shortcuts and the latest-episode sentence play on |
-| `speaker` | `media_player.living_room` | The Sonos integration's player, which ducking turns down |
-| `satellite` | `assist_satellite.living_room_puck` | The puck whose state ducking follows |
-| `ducked_volume` | 0.1 | How low the Sonos goes while Jarvis listens and speaks |
-| `duck_limit_seconds` | 180 | The longest the Sonos stays ducked |
-| `music_assistant_url` | `http://192.168.1.156:8095` | Music Assistant's HTTP API |
-| `search_limit` | 5 | Results of each kind the tab shows |
-| `names_limit` | 100 | The most names the speech recognizer is sent |
+| `home_assistant.player` | empty | The Music Assistant player that shortcuts and the latest-episode sentence play on |
+| `home_assistant.speaker` | empty | The Sonos integration's player, which ducking turns down |
+| `home_assistant.satellite` | empty | The puck whose state ducking follows |
+| `ducking.volume` | 0.1 | How low the Sonos goes while Jarvis listens and speaks |
+| `ducking.limit_seconds` | 180 | The longest the Sonos stays ducked |
+| `music_assistant.url` | `http://192.168.1.156:8095` | Music Assistant's HTTP API |
+| `tab.search_limit` | 5 | Results of each kind the tab shows |
+| `tab.names_limit` | 100 | The most names the speech recognizer is sent |
 
-The entity names are examples; `ha_setup.py` checks each one exists before writing an automation that names it.
+An empty entity means the only one of its kind: the one Music Assistant player, the one Sonos player, and the one Assist satellite Home Assistant has. When there are several, or none, the `music` step names the candidates and writes nothing; an entity named here must exist. The YAML in 3.3 to 3.5 uses example names.
 
 **Elsewhere:**
 
