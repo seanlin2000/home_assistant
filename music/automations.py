@@ -4,9 +4,13 @@ from typing import Any
 
 from music.entities import MusicEntities
 from music.settings import DuckingSettings
+from music.store import Shortcut
 
 DUCKING_ID = "music_ducking"
 LATEST_EPISODE_ID = "music_latest_episode"
+SHORTCUTS_ID = "music_shortcuts"
+# Characters Home Assistant's templates give meaning to. A title from Spotify is spoken back in set_conversation_response, which is a template.
+TEMPLATE_CHARACTERS = str.maketrans("", "", "{}%#")
 # The puck leaves idle when the wake word is heard and returns once the answer, and any follow-up question, is over.
 ACTIVE_SATELLITE_STATES = ["listening", "processing", "responding"]
 LATEST_EPISODE_SENTENCE = "play the (latest|newest) [episode of] {podcast}"
@@ -52,3 +56,34 @@ def latest_episode_automation(entities: MusicEntities) -> dict[str, Any]:
             {"set_conversation_response": "Playing the latest {{ trigger.slots.podcast }}."},
         ],
     }
+
+
+def shortcuts_automation(shortcuts: list[Shortcut], player: str) -> dict[str, Any]:
+    """Every shortcut in one automation, rewritten whole on each save (doc 07 §3.4): a sentence trigger per shortcut, named by its id, and a branch
+    per shortcut that plays its item. The phrases are plain words (music/store.py), so none can widen its own trigger."""
+    return {
+        "id": SHORTCUTS_ID,
+        "alias": "Music shortcuts (written by the dashboard)",
+        "description": "Written by the dashboard's Music tab (design doc v2/07 §3.4); edits here are overwritten on its next save.",
+        "mode": "restart",
+        "triggers": [{"trigger": "conversation", "id": str(shortcut.id), "command": shortcut.phrases} for shortcut in shortcuts],
+        "actions": [{"choose": [shortcut_branch(shortcut, player) for shortcut in shortcuts]}],
+    }
+
+
+def shortcut_branch(shortcut: Shortcut, player: str) -> dict[str, Any]:
+    data: dict[str, Any] = {"media_id": shortcut.uri}
+    if shortcut.latest_episode:
+        data["start_item"] = "latest"
+    return {
+        "conditions": [{"condition": "trigger", "id": str(shortcut.id)}],
+        "sequence": [
+            {"action": "music_assistant.play_media", "target": {"entity_id": player}, "data": data},
+            {"set_conversation_response": spoken_reply(shortcut)},
+        ],
+    }
+
+
+def spoken_reply(shortcut: Shortcut) -> str:
+    name = shortcut.name.translate(TEMPLATE_CHARACTERS).strip() or "your shortcut"
+    return f"Playing the latest {name}." if shortcut.latest_episode else f"Playing {name}."

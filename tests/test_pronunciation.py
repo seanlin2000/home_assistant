@@ -6,7 +6,6 @@ from pydantic import ValidationError
 
 from ops.deploy import plan_actions
 from utils.pronunciation_utils import (
-    HISTORY_VERSIONS_KEPT,
     VERSIONED_DIR,
     LivePronunciations,
     Pronunciation,
@@ -15,6 +14,7 @@ from utils.pronunciation_utils import (
     PronunciationStore,
     versioned_json,
 )
+from utils.revisioned_store_utils import HISTORY_VERSIONS_KEPT
 
 ENTRIES = [
     Pronunciation(written="Xi Jinping", say_as="She Jin Ping"),

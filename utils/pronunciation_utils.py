@@ -1,12 +1,7 @@
 """Pronunciation dictionaries: words a text-to-speech voice says wrong, and what to give it instead, one dictionary per (model, voice).
 
-Each dictionary has three copies:
-  - the live copy, which the exchange dashboard edits and the voice's server reads (outside the git checkout, so edits never dirty it);
-  - its last ten versions, written beside it on every save, to undo an edit and to restore a lost live copy;
-  - the versioned copy in config/pronunciations/, which changes only through a pull request made from the live copy.
-
-Changes flow one way, from the live copy to git. Nothing ever writes git's copy over the live one, so an entry deleted in the dashboard cannot come
-back from an older copy; git's copy is read only when there is no live copy and no history at all (a new Mac), and that start is logged.
+Each dictionary is a revisioned store (utils/revisioned_store_utils.py): a live copy the exchange dashboard edits and the voice's server reads, its
+last ten versions, and a versioned copy in config/pronunciations/ that changes only through a pull request made from the live copy.
 """
 
 import json
@@ -14,23 +9,21 @@ import logging
 import re
 import unicodedata
 from collections.abc import Iterable
-from datetime import datetime
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from utils.snapshot_utils import SnapshotMissing, read_snapshot, write_snapshot
+from utils.revisioned_store_utils import RevisionedStore, StorePaths
+from utils.snapshot_utils import SnapshotMissing
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 VERSIONED_DIR = PROJECT_DIR / "config" / "pronunciations"
 LIVE_DIR = Path.home() / "Library" / "Application Support" / "studio-assistant" / "pronunciations"
-HISTORY_VERSIONS_KEPT = 10
 # A say-as form written between slashes is phonemes, handed to the voice as they are; Kokoro reads them in its "[word](/phonemes/)" form.
 PHONEMES = re.compile(r"^/.+/$")
 # The Wyoming speaker name that asks a voice's server to read the text as sent, unrespelled: the dashboard's previews respell the text themselves,
 # so "before" is heard without the dictionary and "after" with an entry not saved yet.
 VERBATIM_SPEAKER = "verbatim"
-HISTORY_NAME = re.compile(r"^r(\d+)-(\d{8}T\d{6})\.json$")
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -109,55 +102,17 @@ def spoken_form(entry: Pronunciation, as_written: str) -> str:
     return f"[{as_written}]({entry.say_as})" if entry.is_phonemes else entry.say_as
 
 
-class PronunciationStore:
-    """Where one (model, voice) dictionary's copies live, and the order they are read in: the live copy, then its newest saved version, then git's."""
+class PronunciationStore(RevisionedStore[PronunciationDictionary]):
+    """Where one (model, voice) dictionary's copies live: the live copy, then its newest saved version, then git's."""
 
     def __init__(self, model: str, voice: str, live_dir: Path = LIVE_DIR, versioned_dir: Path = VERSIONED_DIR) -> None:
+        paths = StorePaths(live_dir / model / f"{voice}.json", live_dir / model / "history" / voice, versioned_dir / model / f"{voice}.json")
+        super().__init__(paths, PronunciationDictionary, PronunciationDictionary(model=model, voice=voice, revision=0, entries=[]))
         self.model = model
         self.voice = voice
-        self.live_path = live_dir / model / f"{voice}.json"
-        self.history_dir = live_dir / model / "history" / voice
-        self.versioned_path = versioned_dir / model / f"{voice}.json"
-
-    def source_path(self) -> Path | None:
-        candidates = (self.live_path, self.newest_history_path(), self.versioned_path)
-        return next((path for path in candidates if path is not None and path.exists()), None)
-
-    def newest_history_path(self) -> Path | None:
-        versions = self.history_paths()
-        return versions[-1] if versions else None
-
-    def history_paths(self) -> list[Path]:
-        """Oldest first. Names start with the zero-padded revision, so they sort in the order they were saved."""
-        return sorted(path for path in self.history_dir.glob("r*.json") if HISTORY_NAME.match(path.name))
-
-    def read_version(self, revision: int) -> PronunciationDictionary:
-        path = next((path for path in self.history_paths() if int(HISTORY_NAME.match(path.name).group(1)) == revision), None)
-        if path is None:
-            raise SnapshotMissing(f"revision {revision} is not among the last {HISTORY_VERSIONS_KEPT} saved versions")
-        return read_snapshot(path, PronunciationDictionary)
-
-    def versioned(self) -> PronunciationDictionary | None:
-        """Git's copy, to show whether the live copy has changes not yet in git; None when git has no copy."""
-        return read_snapshot(self.versioned_path, PronunciationDictionary) if self.versioned_path.exists() else None
-
-    def load(self) -> PronunciationDictionary:
-        path = self.source_path()
-        if path is None:
-            return PronunciationDictionary(model=self.model, voice=self.voice, revision=0, entries=[])
-        dictionary = read_snapshot(path, PronunciationDictionary)
-        if path != self.live_path:
-            _LOGGER.warning("no live %s/%s pronunciations; reading revision %d from %s", self.model, self.voice, dictionary.revision, path)
-        return dictionary
 
     def save(self, entries: Iterable[Pronunciation]) -> None:
-        """Writes the entries as the next revision, keeps a copy among the saved versions, and drops versions beyond the newest ten."""
-        revision = self.load().revision + 1
-        dictionary = PronunciationDictionary(model=self.model, voice=self.voice, revision=revision, entries=sorted(entries, key=lambda entry: matching_key(entry.written)))
-        write_snapshot(self.live_path, dictionary)
-        write_snapshot(self.history_dir / f"r{revision:06d}-{datetime.now():%Y%m%dT%H%M%S}.json", dictionary)
-        for old_version in self.history_paths()[:-HISTORY_VERSIONS_KEPT]:
-            old_version.unlink()
+        self.save_snapshot(PronunciationDictionary(model=self.model, voice=self.voice, revision=0, entries=sorted(entries, key=lambda entry: matching_key(entry.written))))
 
 
 class LivePronunciations:
