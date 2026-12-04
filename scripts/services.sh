@@ -131,6 +131,11 @@ prepare_voice() {
     "$PROJECT_DIR/.venv-speech/bin/voice-server" --download-only
 }
 
+prepare_impersonate() {
+    # The sandboxed curl_cffi helper's environment, which the listings refresh and the restaurant tools read Michelin through (utils/impersonate_utils.py).
+    "$PROJECT_DIR/scripts/impersonate_env.sh"
+}
+
 ensure_api_key() {
     # $1 the key's name. Made once, readable only by this user, and kept on later installs; delete the file to change the key (design_docs/v2/10 section 3.2).
     local path="$APP_SUPPORT_DIR/$1.key"
@@ -160,6 +165,7 @@ install_agents() {
     mkdir -p "$AGENTS_DIR" "$LOG_DIR"
     prepare_speech
     prepare_voice
+    prepare_impersonate
     # launchd keeps running the definition it loaded, so every agent is unloaded before its plist is rewritten; start_agents then loads the new ones.
     stop_agents
     remove_retired_agents

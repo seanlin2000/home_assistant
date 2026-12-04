@@ -1,6 +1,6 @@
 """The monthly Michelin refresh: cards read from a listing page with the carousel of other states skipped, descriptions read from restaurant pages
-in the described areas and kept while the award is unchanged, a city that cannot be read keeping last month's restaurants, and a bot check or a
-redirect to the home network stopping the refresh with the last snapshot kept.
+in the described areas and kept while the award is unchanged, a city that cannot be read keeping last month's restaurants, a bot check read past
+once a newer curl_cffi is installed, and a bot check that stays or a redirect to the home network stopping the refresh with the last snapshot kept.
 
 The fixtures are guide.michelin.com pages recorded on 2026-11-01: page 1 of the New York listing, trimmed to four of its 48 cards, one carousel card,
 and the pagination; and Le Bernardin's page, trimmed to its description and structured data."""
@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from restaurants_mcp.cities import GUIDE_CITIES
-from restaurants_mcp.michelin import MichelinUnavailable, refresh_is_due, refresh_restaurants_snapshot
+from restaurants_mcp.michelin import MichelinGuide, MichelinUnavailable, refresh_is_due, refresh_restaurants_snapshot
 from restaurants_mcp.michelin_pages import UnexpectedPage, price_level, read_listing_page, read_restaurant_page
 from restaurants_mcp.restaurants import Award, RestaurantsSnapshot
 from restaurants_mcp.settings import RestaurantsSettings
@@ -148,6 +148,47 @@ async def test_a_bot_check_stops_the_refresh_and_keeps_the_last_snapshot(tmp_pat
     with pytest.raises(MichelinUnavailable, match="bot check"):
         await refresh_restaurants_snapshot(settings, challenged, resolve_public)
     assert settings.snapshot_path.read_bytes() == kept
+
+
+class FirewallUntilUpgrade:
+    """Answers every request with a bot check until curl_cffi has been upgraded, then with the New York listing."""
+
+    def __init__(self, newer_release_exists: bool) -> None:
+        self.newer_release_exists = newer_release_exists
+        self.upgraded = False
+        self.upgrades = 0
+        self.requests = 0
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests += 1
+        if self.upgraded:
+            return httpx.Response(200, text=LISTING_HTML)
+        return httpx.Response(202, headers={"x-amzn-waf-action": "challenge"})
+
+    async def upgrade(self) -> bool:
+        self.upgrades += 1
+        self.upgraded = self.newer_release_exists
+        return self.newer_release_exists
+
+
+async def page_through(firewall: FirewallUntilUpgrade, tmp_path: Path) -> str:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(firewall.handle)) as client:
+        return await MichelinGuide(client, fixture_settings(tmp_path), resolve_public, firewall.upgrade).page_html(LISTING_URL)
+
+
+async def test_a_bot_check_upgrades_curl_cffi_and_reads_the_page_again(tmp_path: Path) -> None:
+    firewall = FirewallUntilUpgrade(newer_release_exists=True)
+
+    assert await page_through(firewall, tmp_path) == LISTING_HTML
+    assert (firewall.upgrades, firewall.requests) == (1, 2)
+
+
+async def test_a_bot_check_with_no_newer_curl_cffi_stops_without_reading_again(tmp_path: Path) -> None:
+    firewall = FirewallUntilUpgrade(newer_release_exists=False)
+
+    with pytest.raises(MichelinUnavailable, match="bot check"):
+        await page_through(firewall, tmp_path)
+    assert (firewall.upgrades, firewall.requests) == (1, 1)
 
 
 async def test_a_redirect_to_the_home_network_stops_the_refresh(tmp_path: Path) -> None:

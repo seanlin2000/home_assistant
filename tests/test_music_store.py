@@ -5,7 +5,8 @@ import pytest
 from pydantic import ValidationError
 
 from music.automations import shortcuts_automation
-from music.store import MusicShortcuts, Shortcut, ShortcutDraft, SpeechNames, name_store, phrase_key, shortcut_store, versioned_json
+from music.store import MusicShortcuts, Shortcut, ShortcutDraft, SpeechNames, live_names, name_store, phrase_key, shortcut_store, versioned_json
+from speech_server.settings import load_speech_settings
 from utils.revisioned_store_utils import HISTORY_VERSIONS_KEPT
 
 PLAYER = "media_player.living_room_music"  # the player config/music.toml names
@@ -116,3 +117,26 @@ def test_a_title_with_template_characters_is_spoken_back_without_them() -> None:
     reply = shortcuts_automation([tricky], PLAYER)["actions"][0]["choose"][0]["sequence"][1]["set_conversation_response"]
 
     assert not set("{}%#") & set(reply)
+
+
+def test_the_speech_recognizer_hears_a_names_save_from_the_next_question_capped_and_keeps_its_list_when_the_file_breaks(tmp_path: Path) -> None:
+    names = live_names(2, tmp_path, tmp_path / "git")
+    store = name_store(tmp_path, tmp_path / "git")
+    names.refresh()
+    assert names.built == []
+
+    store.save_snapshot(SpeechNames(revision=0, names=["eill", "YOASOBI", "Fujii Kaze"]))
+    names.refresh()
+    assert names.built == ["eill", "YOASOBI"]
+
+    store.live_path.write_text("{ not json")
+    names.refresh()
+    assert names.built == ["eill", "YOASOBI"]
+
+
+def test_the_recognizer_context_is_the_configured_text_then_the_names() -> None:
+    recognizer = load_speech_settings().asr
+
+    assert recognizer.model_copy(update={"context": "Jarvis, Rotom"}).context_with(["eill", "YOASOBI"]) == "Jarvis, Rotom\neill, YOASOBI"
+    assert recognizer.model_copy(update={"context": ""}).context_with(["eill"]) == "eill"
+    assert recognizer.model_copy(update={"context": ""}).context_with([]) == ""
