@@ -113,7 +113,7 @@ def test_searxng_config_restarts_the_container_and_component_deploy_runs_last() 
 
 
 def test_the_music_settings_and_code_have_home_assistant_rewrite_the_music_automations() -> None:
-    assert actions("config/music.toml") == ["restart:dashboard", "configure_music_in_home_assistant"]
+    assert actions("config/music.toml") == ["restart:dashboard", "restart:speech", "configure_music_in_home_assistant"]  # the speech server reads the names list
     assert actions("music/automations.py") == ["restart:dashboard", "configure_music_in_home_assistant"]
     assert actions("scripts/ha_setup.py") == ["configure_music_in_home_assistant"]
 
