@@ -74,6 +74,7 @@ class MachineMemory(BaseModel):
     compressed_bytes: int  # the RAM every app's compressed memory takes, packed together; macOS does not say whose is whose
     compressed_original_bytes: int  # the same memory at its size before compression
     macos_bytes: int  # the remainder: the system itself, and memory no single app owns
+    overcounted_bytes: int  # how far the other parts exceed the RAM; above 0, some page is counted twice and macos_bytes, at 0, hides it
     file_cache_bytes: int  # copies of files, which macOS drops the moment anything needs room
     unused_bytes: int
     swap_used_bytes: int  # on disk now: a level, which falls when memory is read back or its app quits
@@ -215,7 +216,12 @@ def plain_group(name: str, members: list[RunningProcess]) -> ProcessGroup:
 
 
 def machine_memory(outputs: MemoryOutputs, held_by_apps: int) -> MachineMemory:
-    """macOS's share is what is left once the apps, the compressed memory, the file cache, and the unused pages are counted, so the parts add up."""
+    """macOS's share is what is left once the apps, the compressed memory, the file cache, and the unused pages are counted, so the parts add up.
+
+    Model weights an engine maps are counted with the engine and not again in the file cache, because the GPU wires them while it serves: on
+    2026-12-04 llama-server's 2.9 GB of mapped weights on the laptop went to wired pages, and Strata's 47 GB on the Studio was not in its 27.6 GB of
+    file-backed pages. A file mapped for the CPU alone would be in both, and macOS does not say which pages those are, so overcounted_bytes shows it.
+    """
     page_size, pages = vm_stat_pages(outputs.vm_stat)
     total_text, swap_text, chip = (outputs.sysctl.splitlines() + ["", "", ""])[:3]
     total = int(total_text)
@@ -231,6 +237,7 @@ def machine_memory(outputs: MemoryOutputs, held_by_apps: int) -> MachineMemory:
         compressed_bytes=compressed,
         compressed_original_bytes=compressed_original,
         macos_bytes=max(total - held_by_apps - compressed - file_cache - unused, 0),
+        overcounted_bytes=max(held_by_apps + compressed + file_cache + unused - total, 0),
         file_cache_bytes=file_cache,
         unused_bytes=unused,
         swap_used_bytes=swap.get("used", 0),
