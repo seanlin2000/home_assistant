@@ -149,6 +149,11 @@ RULES: tuple[Rule, ...] = (
         actions=("restart:speech",),
         why="the speech server's code or settings changed, or code it imports",
     ),
+    Rule(
+        prefixes=("config/music.toml", "music/", "scripts/ha_setup.py"),
+        actions=("configure_music_in_home_assistant",),
+        why="what the music step writes into Home Assistant changed: the ducking and latest-episode automations, and which players Assist sees",
+    ),
     Rule(prefixes=("scripts/services.sh",), actions=("reinstall_agents",), why="launchd definitions changed"),
     Rule(prefixes=("docker/searxng/",), actions=("restart_searxng",), why="SearXNG configuration changed"),
     Rule(prefixes=("config/tools.toml",), actions=("restart:harness",), why="the tools the harness may call changed; it reads them at start"),
@@ -190,6 +195,7 @@ ACTION_ORDER = (
     "hand_voice_to_home_assistant",
     "restart_searxng",
     "deploy_component",
+    "configure_music_in_home_assistant",  # after deploy_component, whose Home Assistant restart the music step waits out
 )
 # Actions that start the engine again; before them `serving check` must pass, or launchd would keep restarting a launch that refuses.
 ENGINE_STARTS = {"restart:llama", "reinstall_agents"}
@@ -303,6 +309,8 @@ def execute(action: str) -> None:
         run([str(PROJECT_DIR / ".venv" / "bin" / "voice"), "handoff"], timeout=VOICE_HANDOFF_TIMEOUT_SECONDS)
     elif action == "deploy_component":
         run([str(PROJECT_DIR / ".venv" / "bin" / "python"), str(scripts / "deploy_component.py")])
+    elif action == "configure_music_in_home_assistant":
+        run([str(PROJECT_DIR / ".venv" / "bin" / "python"), str(scripts / "ha_setup.py"), "--only", "music"])
     else:
         raise ValueError(f"unknown action {action}")
 

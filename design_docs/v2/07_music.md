@@ -62,16 +62,28 @@ This doc replaces v1/07. Two of its claims were wrong: v2 needs no Home Assistan
 | Sonos Era 100 SL | The speaker, on Wi-Fi so it is always reachable. The SL has no microphones, so only the puck listens. |
 | Home Assistant's Sonos integration | Volume and transport for the speaker. The ducking automation (3.5) uses its entity. Needs UPnP turned on in the Sonos app (Account → Privacy and Security), and the speaker must reach Home Assistant on TCP 1400. |
 | Music Assistant (the app and its integration) | Searches, queues, and streams. Its Sonos provider plays to the speaker directly. The "Sonos S1" provider is for older speakers and is never added. |
-| Music Assistant's Spotify provider | Signs in to your Premium account (free accounts do not work). Its engine is librespot if the account was made before December 2024, and Spotify Soloist if after. A personal Spotify Client ID is optional and only gives it a rate limit of its own; its redirect URI is `https://music-assistant.io/callback`. Its podcasts come with the same sign-in. |
-| Music Assistant's iTunes Podcast Search provider | Podcasts that are not on Spotify. Free, no key. |
+| Music Assistant's Spotify provider | Signs in to your Premium account (free accounts do not work). Its engine is Spotify Soloist, Spotify's own player, which Music Assistant downloads and runs. The other engine, librespot, signed in but played nothing for our account on 2026-12-04: Spotify refused every song's decryption key (`error audio key 0 1` in the log), which Music Assistant's docs say happens to accounts made since December 2024 and to some older ones. A personal Spotify Client ID is optional and only gives it a rate limit of its own; its redirect URI is `https://music-assistant.io/callback`. Its podcasts come with the same sign-in. |
+| Music Assistant's iTunes Podcast Search provider | Optional, and not set up here: podcasts that are not on Spotify. Free, no key. |
 
 Home Assistant's own Spotify integration is not used: Spotify's Web API cannot control a Sonos, and Home Assistant's docs point to Music Assistant for that.
 
+Several integrations each make entities for the one speaker. Two of them matter:
+
+| Entity | Made by | What it is for |
+|---|---|---|
+| `media_player.living_room_music` | Music Assistant | Playing music: "play X", pause, next, shortcuts. The only player Assist sees |
+| `media_player.sonos_living_room` | The Sonos integration | The speaker's volume whatever it plays, Bluetooth included. Ducking turns it down |
+| The speaker's switches and numbers (bass, treble, loudness, status light) | The Sonos integration | The same settings as the Sonos app |
+| `media_player.home_assistant_voice_0a0f56` | Music Assistant | Music Assistant's player for the puck's own speaker. Hidden |
+| Every other Music Assistant player | Music Assistant | Speakers Music Assistant once saw (laptops and TVs). Hidden |
+
+Hidden means hidden from Assist and from Home Assistant's lists; the entity still works. The `music` step of `ha_setup.py` keeps it that way (3.2).
+
 ### 3.2 One-time setup, by hand
 
-1. In the Sonos app: put the speaker on the home Wi-Fi, name its room, update it, and turn on UPnP. Reserve its address on the router.
-2. In Home Assistant: confirm the discovered Sonos integration, then add the Music Assistant integration with "Use the official Music Assistant app" ticked, so Home Assistant installs the app.
-3. In Music Assistant: add Spotify under Settings → Music Sources, and approve the sign-in from the Spotify app on a phone on the same Wi-Fi. Add iTunes Podcast Search the same way.
+1. In the Sonos app: put the speaker on the home Wi-Fi, name its room, update it, and turn on UPnP. No router reservation is needed: both integrations find the speaker by discovery and follow it to a new address.
+2. In Home Assistant: confirm the discovered Sonos integration. If it shows no speaker a minute later, reload it (⋮ → Reload); on 2026-12-03 the first load found none and the reload did. Then add the Music Assistant integration with "Use the official Music Assistant app" ticked, so Home Assistant installs the app. Rename Music Assistant's player for the Sonos to `media_player.living_room_music` (its ⚙ in Settings → Entities), the name `config/music.toml` gives.
+3. In Music Assistant: add Spotify under Settings → Music Sources, choose Spotify Soloist, and follow its steps: an API key from Spotify's Soloist page, then pairing from the Spotify app on a phone signed in to the same account.
 4. In Music Assistant: create a long-lived token for the dashboard, then store it in the Studio's Keychain (3.7), in Terminal on the Studio:
 
    ```
@@ -80,7 +92,9 @@ Home Assistant's own Spotify integration is not used: Spotify's Web API cannot c
 
 5. Put the puck and the Music Assistant player for the Sonos in the same area.
 
-`scripts/ha_setup.py` does the rest through Home Assistant's API, in a new `music` step: the two automations of 3.4 and 3.5, and which players Assist sees (3.3). Signing in to Spotify needs a phone, so it stays by hand.
+`scripts/ha_setup.py` does the rest through Home Assistant's API, in its `music` step: the two automations of 3.4 and 3.5, which players Assist sees (3.3), and hiding Music Assistant's other players. Nobody runs it by hand: `scripts/deploy.sh` runs it whenever `config/music.toml`, `music/` or `ha_setup.py` changes, and `scripts/bootstrap_mac.sh` runs it when it points Home Assistant at a new Mac. Signing in to Spotify needs a phone, so it stays by hand.
+
+Music Assistant decrypts and re-encodes every song inside the Home Assistant VM. At 3 GB and 2 cores its Spotify streams stalled and the first song took over 30 seconds; at 8 GB and 4 cores, the size `scripts/haos_vm.sh` now gives a new VM, they played at once (2026-12-04).
 
 ### 3.3 "Play X" by voice
 
@@ -95,7 +109,7 @@ Home Assistant matches the sentence itself, before our agent is asked. These sen
 
 The words "song" or "track", "album", "artist", "playlist", and "podcast" narrow the search. Nothing splits "by eill" off: the whole phrase is the search text, and Spotify's search makes sense of it. Music Assistant asks Spotify for up to five results of each kind, and Home Assistant plays the first one. Artists come first in that list, so a plain "play X" may start an artist rather than the song; saying "the song" avoids that.
 
-The player is the one in the puck's area. Only the Music Assistant player is exposed to Assist; the Sonos integration's player for the same speaker is hidden, so "play X" never has two players with one name to choose from.
+The player is the one in the puck's area. Only the Music Assistant player for the Sonos is exposed to Assist. The Sonos integration's player for the same speaker is hidden, and so is Music Assistant's player for the puck, which sits in the same area: with two searchable players in the area, Home Assistant plays on neither.
 
 Podcasts:
 
@@ -111,7 +125,7 @@ triggers:
 actions:
   - action: music_assistant.play_media
     target:
-      entity_id: media_player.living_room_music_assistant
+      entity_id: media_player.living_room_music
     data:
       media_id: "{{ trigger.slots.podcast }}"
       media_type: podcast
@@ -143,7 +157,7 @@ actions:
         sequence:
           - action: music_assistant.play_media
             target:
-              entity_id: media_player.living_room_music_assistant
+              entity_id: media_player.living_room_music
             data:
               media_id: spotify://track/…
               media_type: track
@@ -292,7 +306,7 @@ No new Python packages.
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `home_assistant.player` | empty | The Music Assistant player that shortcuts and the latest-episode sentence play on |
+| `home_assistant.player` | `media_player.living_room_music` | The Music Assistant player that shortcuts and the latest-episode sentence play on |
 | `home_assistant.speaker` | empty | The Sonos integration's player, which ducking turns down |
 | `home_assistant.satellite` | empty | The puck whose state ducking follows |
 | `ducking.volume` | 0.1 | How low the Sonos goes while Jarvis listens and speaks |
@@ -301,7 +315,7 @@ No new Python packages.
 | `tab.search_limit` | 5 | Results of each kind the tab shows |
 | `tab.names_limit` | 100 | The most names the speech recognizer is sent |
 
-An empty entity means the only one of its kind: the one Music Assistant player, the one Sonos player, and the one Assist satellite Home Assistant has. When there are several, or none, the `music` step names the candidates and writes nothing; an entity named here must exist. The YAML in 3.3 to 3.5 uses example names.
+An empty entity means the only one of its kind: the one Music Assistant player, the one Sonos player, and the one Assist satellite Home Assistant has. Music Assistant keeps a player for every speaker it ever saw, so its player for the Sonos is named. When there are several, or none, the `music` step names the candidates and writes nothing; an entity named here must exist. The YAML in 3.3 to 3.5 uses example names.
 
 **Elsewhere:**
 
@@ -316,9 +330,13 @@ An empty entity means the only one of its kind: the one Music Assistant player, 
 |---|---|---|
 | Music Assistant is down | "Play X" and shortcuts fail; Jarvis says it could not play. The tab says Music Assistant did not answer. | Restart the Music Assistant app in Home Assistant. |
 | Spotify sign-in expired | Searches return nothing from Spotify. | Sign in again under Music Assistant's Spotify source. |
-| Sonos not found | Its players are unavailable. Discovery uses multicast, which the VM's Wi-Fi bridge can drop. | Give Music Assistant and the Sonos integration the speaker's reserved address. |
+| Sonos not found | The Sonos integration has no device. Discovery uses multicast, which the VM's Wi-Fi bridge can drop. | Reload the Sonos integration. If it still finds nothing, reserve the speaker's address on the router and give it to the integration by hand. |
+| "Subscriptions failed" in Repairs | The speaker cannot send its updates to Home Assistant on TCP 1400, so Home Assistant polls it instead and learns of changes a few seconds late. | Check the Sonos integration's diagnostics: `subscriptions_failed: false` with events counted means a startup failure that cleared; ignore the repair. |
+| Spotify plays nothing, with `error audio key` in Music Assistant's log | librespot is blocked for the account; search still works. | Run the Spotify source's setup again and choose Spotify Soloist. |
+| Songs stall or take 30 seconds to start | The VM is short of memory or cores. | Give the VM 8 GB and 4 cores in UTM (VM stopped). |
+| Music Assistant tells the speaker an old address | After the VM's address changes, Music Assistant keeps the one it found at start, so the Sonos fetches songs from nowhere. | Restart the Music Assistant app; its `/info` then shows the new `base_url`. |
 | Home Assistant does not answer a save | The live copy is saved; the tab shows the shortcut is not in Home Assistant yet. | "Try again now", or restart the dashboard, which rewrites the automation. |
-| Home Assistant rebuilt | Shortcuts are missing until the dashboard starts. The ducking and latest-episode automations are missing until `ha_setup.py` runs. | Run `ha_setup.py`; restart the dashboard. |
+| Home Assistant rebuilt | Shortcuts are missing until the dashboard starts. The ducking and latest-episode automations are missing until the `music` step runs. | `bootstrap_mac.sh` runs the step; otherwise run `uv run python scripts/ha_setup.py --only music`, and restart the dashboard. |
 | Music Assistant token expired (after a year) | The tab cannot list podcast episodes; everything else works. | Create a new token in Music Assistant and store it in the Keychain. |
 | A phrase is misheard | The phrase falls through to "play X" or to the agent. | Pick an easier phrase, or add the hard name to the names list. |
 | A Spotify item is removed | Its shortcut fails to play. | Edit the shortcut and choose the item again. |

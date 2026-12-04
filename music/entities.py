@@ -39,6 +39,12 @@ def chosen_entity(name: str, configured: str, registry: list[dict[str, Any]]) ->
     return candidates[0]
 
 
+def other_music_assistant_players(registry: list[dict[str, Any]], player: str) -> list[str]:
+    """Music Assistant makes a player for every speaker it ever saw (the puck, laptops and TVs on other networks); only `player` is the Sonos."""
+    kind = ENTITY_KINDS["player"]
+    return [entry["entity_id"] for entry in enabled_entries(registry) if is_of_kind(entry, kind) and entry["entity_id"] != player]
+
+
 def existing_entity(name: str, configured: str, registry: list[dict[str, Any]]) -> str:
     if configured not in {entry["entity_id"] for entry in enabled_entries(registry)}:
         raise LookupError(f"config/music.toml names {name} = {configured!r}, which Home Assistant does not have (or has disabled)")

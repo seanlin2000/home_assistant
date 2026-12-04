@@ -106,6 +106,25 @@ def test_searxng_config_restarts_the_container_and_component_deploy_runs_last() 
     ]
 
 
+def test_the_music_settings_and_code_have_home_assistant_rewrite_the_music_automations() -> None:
+    assert actions("config/music.toml") == ["restart:dashboard", "configure_music_in_home_assistant"]
+    assert actions("music/automations.py") == ["restart:dashboard", "configure_music_in_home_assistant"]
+    assert actions("scripts/ha_setup.py") == ["configure_music_in_home_assistant"]
+
+
+def test_the_music_step_runs_after_the_component_deploy_restarts_home_assistant() -> None:
+    assert actions("custom_components/studio_assistant/adapter.py", "config/music.toml")[-2:] == ["deploy_component", "configure_music_in_home_assistant"]
+
+
+def test_the_music_action_runs_only_the_music_step_of_ha_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+    monkeypatch.setattr(deploy, "run", lambda command, timeout=1800: commands.append(command))
+
+    deploy.execute("configure_music_in_home_assistant")
+
+    assert commands == [[str(deploy.PROJECT_DIR / ".venv" / "bin" / "python"), str(deploy.PROJECT_DIR / "scripts" / "ha_setup.py"), "--only", "music"]]
+
+
 def test_plan_records_why_each_action_was_chosen() -> None:
     plan = deploy.plan_actions(["assistant_core/models.py", "assistant_mcp/server.py"])
     assert plan.reasons["restart:mcp"].startswith("assistant_core/models.py")
