@@ -252,7 +252,17 @@ Qwen3-ASR takes a context text with each transcription, which biases it toward t
 - The speech server joins `context` with the list and reloads the list when its file changes, as the voice server already reloads the pronunciation dictionaries (`LivePronunciations`). A change takes effect on the next question, with no restart.
 - The list holds at most 100 names, because it is sent with every question.
 
-How much the names help, and what they cost in time, is not measured yet. The build records a clip set of hard names (eill and others) and transcribes it with and without the list before the tab offers names to add.
+`speech-names-check` (`speech_server/names_check.py`) transcribes a folder of clips without and with the names and prints both. The first run, on 2026-12-04 on the laptop, used synthetic clips: macOS's `say` speaking each name spelt the way it sounds, such as "ale" for eill.
+
+| Measure | Without the names | With them |
+|---|---|---|
+| Names spelt right (6 clips) | 0 | 5 |
+| Mean time per clip | 0.274 s | 0.293 s |
+
+- **What the list fixed.** Five names came out as spelt: "Ael" became "Eill", "Amy Lyon" became "Aimyon", and "Yo Ass So B" became "YOASOBI".
+- **What it did not.** "play my ale song" stayed "ale": a name inside a made-up phrase was not pulled toward the list. Shortcut phrases should use words the recognizer already writes, as the tab's hint says.
+- **One control changed.** "Play the latest episode of Hard Fork" came back as "Played the latest episode…", which the latest-episode sentence would miss.
+- **Next.** Recordings of the household saying the names are the real test. Save them as 16 kHz WAVs with a `.txt` of what was said beside each, and run the check again.
 
 ### 3.9 Storage
 

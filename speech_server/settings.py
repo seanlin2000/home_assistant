@@ -32,6 +32,10 @@ class RecognizerSettings(StrictModel):
             raise ValueError(f"asr.language must be empty or one of {sorted(LANGUAGE_TAGS)}, not {self.language!r}")
         return self
 
+    def context_with(self, names: list[str]) -> str:
+        """Qwen3-ASR reads its context as free text in the system message: the configured text, then the names on a line of their own."""
+        return "\n".join(part for part in (self.context.strip(), ", ".join(names)) if part)
+
     @property
     def language_tags(self) -> list[str]:
         return [LANGUAGE_TAGS[self.language]] if self.language else list(LANGUAGE_TAGS.values())

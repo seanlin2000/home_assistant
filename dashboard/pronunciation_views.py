@@ -22,10 +22,10 @@ from utils.pronunciation_utils import (
     PronunciationDictionary,
     PronunciationMatcher,
     PronunciationStore,
-    SnapshotMissing,
     matching_key,
 )
 from utils.revisioned_store_utils import revision_of, saved_time
+from utils.snapshot_utils import SnapshotMissing
 
 Speak = Callable[[str, str], Awaitable[bytes]]  # (text, voice) -> WAV bytes
 NAME = re.compile(r"^[a-z0-9_]+$")

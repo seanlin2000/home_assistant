@@ -5,7 +5,6 @@ last ten versions, and a versioned copy in config/pronunciations/ that changes o
 """
 
 import json
-import logging
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -13,8 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from utils.revisioned_store_utils import RevisionedStore, StorePaths
-from utils.snapshot_utils import SnapshotMissing
+from utils.revisioned_store_utils import LiveCopy, RevisionedStore, StorePaths
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 VERSIONED_DIR = PROJECT_DIR / "config" / "pronunciations"
@@ -24,8 +22,6 @@ PHONEMES = re.compile(r"^/.+/$")
 # The Wyoming speaker name that asks a voice's server to read the text as sent, unrespelled: the dashboard's previews respell the text themselves,
 # so "before" is heard without the dictionary and "after" with an entry not saved yet.
 VERBATIM_SPEAKER = "verbatim"
-
-_LOGGER = logging.getLogger(__name__)
 
 
 class Pronunciation(BaseModel):
@@ -115,22 +111,12 @@ class PronunciationStore(RevisionedStore[PronunciationDictionary]):
         self.save_snapshot(PronunciationDictionary(model=self.model, voice=self.voice, revision=0, entries=sorted(entries, key=lambda entry: matching_key(entry.written))))
 
 
-class LivePronunciations:
-    """The matcher a voice's server uses, rebuilt when the file it was read from changes, so a save in the dashboard applies from the next sentence.
-    A file that does not read keeps the last good matcher: a broken dictionary must never stop the voice."""
+class LivePronunciations(LiveCopy[PronunciationDictionary, PronunciationMatcher]):
+    """The matcher a voice's server uses, rebuilt when the dictionary's file changes, so a save in the dashboard applies from the next sentence."""
 
     def __init__(self, store: PronunciationStore) -> None:
-        self._store = store
-        self._loaded_from: tuple[Path, int] | None = None
-        self.matcher = PronunciationMatcher([])
+        super().__init__(store, lambda dictionary: PronunciationMatcher(dictionary.entries), PronunciationMatcher([]))
 
-    def refresh(self) -> None:
-        path = self._store.source_path()
-        signature = (path, path.stat().st_mtime_ns) if path is not None else None
-        if signature == self._loaded_from:
-            return
-        try:
-            self.matcher = PronunciationMatcher(self._store.load().entries)
-        except SnapshotMissing as error:
-            _LOGGER.error("keeping the previous pronunciations: %s", error)
-        self._loaded_from = signature
+    @property
+    def matcher(self) -> PronunciationMatcher:
+        return self.built

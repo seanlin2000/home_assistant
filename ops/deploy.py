@@ -140,6 +140,13 @@ RULES: tuple[Rule, ...] = (
             "speech_server/",
             "config/speech.toml",
             "scripts/speech_env.sh",
+            "music/__init__.py",
+            "music/settings.py",
+            "music/store.py",
+            "config/music.toml",
+            "utils/revisioned_store_utils.py",
+            "utils/snapshot_utils.py",
+            "utils/text_utils.py",
             "serving/__init__.py",
             "serving/settings.py",
             "utils/__init__.py",
@@ -155,6 +162,11 @@ RULES: tuple[Rule, ...] = (
         why="what the music step writes into Home Assistant changed: the ducking and latest-episode automations, and which players Assist sees",
     ),
     Rule(prefixes=("scripts/services.sh",), actions=("reinstall_agents",), why="launchd definitions changed"),
+    Rule(
+        prefixes=("impersonate/requirements.txt", "scripts/impersonate_env.sh"),
+        actions=("impersonate_env",),
+        why="the sandboxed curl_cffi helper's requirements changed; the helper starts afresh for each refresh and answer, so nothing restarts",
+    ),
     Rule(prefixes=("docker/searxng/",), actions=("restart_searxng",), why="SearXNG configuration changed"),
     Rule(prefixes=("config/tools.toml",), actions=("restart:harness",), why="the tools the harness may call changed; it reads them at start"),
     Rule(
@@ -185,6 +197,7 @@ RULES: tuple[Rule, ...] = (
 )
 ACTION_ORDER = (
     "sync_env",
+    "impersonate_env",
     "reinstall_agents",
     "restart:llama",
     "restart:mcp",
@@ -298,6 +311,8 @@ def execute(action: str) -> None:
     if action == "sync_env":
         for environment in ENVIRONMENTS:
             run([str(scripts / environment.setup_script)])
+    elif action == "impersonate_env":
+        run([str(scripts / "impersonate_env.sh")])
     elif action == "reinstall_agents":
         retire_agents_the_checkout_does_not_list()
         run([str(scripts / "services.sh"), "install"])
