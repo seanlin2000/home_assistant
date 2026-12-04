@@ -9,11 +9,14 @@ Steps (each is skipped when already done, so the script can be re-run):
      JARVIS or Kokoro's Fable, after config/voice.toml's engine (--tts piper for Piper)
   5. weather: copy the home location, time zone, and units into .env for the weather_forecast tool, and hide every weather entity from Assist so
      Home Assistant's built-in weather intent finds nothing to answer with and every weather question reaches studio_assistant
+  6. music: the automations that duck the Sonos while Jarvis listens or speaks and play a podcast's latest episode, and Assist sees only the
+     Music Assistant player for the Sonos (design doc v2/07); skipped, with the reason, until Music Assistant and the Sonos are set up
 
     uv run python scripts/ha_setup.py --host 192.168.1.60          # first run
     uv run python scripts/ha_setup.py --host 192.168.1.60 --only pipeline
     uv run python scripts/ha_setup.py --host 192.168.1.60 --only pipeline --tts kokoro --tts-voice bm_george   # another Kokoro voice
     uv run python scripts/ha_setup.py --host 192.168.1.60 --only weather   # then scripts/services.sh install, so the tool server sees the coordinates
+    uv run python scripts/ha_setup.py --host 192.168.1.60 --only music
 
 Credentials: HA_ADMIN_USER / HA_ADMIN_PASSWORD / HA_SAMBA_PASSWORD are read from .env and generated if missing. Everything lives on the LAN.
 """
@@ -32,6 +35,9 @@ from typing import Any, NamedTuple
 from dotenv import dotenv_values, load_dotenv
 
 from assistant_service.settings import load_harness_config
+from music.automations import ducking_automation, latest_episode_automation
+from music.entities import MusicEntities, music_entities
+from music.settings import load_music_settings
 from ops.ha_client import HomeAssistant, entity_id, entity_of_config_entry, wait_for_api
 from serving.settings import read_api_key
 from voice_server.settings import load_voice_settings
@@ -41,7 +47,7 @@ sys.path.insert(0, str(PROJECT))  # scripts/ is not a package; make `ops` import
 ENV_PATH = PROJECT / ".env"
 # The address the Wyoming entries were made with. A Mac with another address (a move, a new reservation) gets new entries rather than a dead one.
 WYOMING_HOST_KEY = "HA_WYOMING_HOST"
-STEPS = ("onboarding", "addons", "integrations", "pipeline", "weather")
+STEPS = ("onboarding", "addons", "integrations", "pipeline", "weather", "music")
 ADDONS = {
     "core_samba": {"options": None},  # options are filled in at runtime with the generated password
     "core_piper": {
@@ -390,6 +396,36 @@ async def hide_weather_entities_from_assist(ha: HomeAssistant) -> None:
     print(f"weather: {', '.join(weather_ids)} hidden from Assist, so weather questions reach studio_assistant")
 
 
+# ---------------------------------------------------------------- step 6: music
+
+
+async def music(ha: HomeAssistant, args: argparse.Namespace) -> None:
+    entities = music_entities_or_none(await ha.ws({"type": "config/entity_registry/list"}))
+    if entities is None:
+        return
+    settings = load_music_settings()
+    for automation in (ducking_automation(entities, settings.ducking), latest_episode_automation(entities)):
+        await ha.post(f"/api/config/automation/config/{automation['id']}", automation)
+        print(f"music: automation {automation['id']} written ({automation['alias']})")
+    await show_only_the_music_assistant_player_to_assist(ha, entities)
+
+
+def music_entities_or_none(registry: list[dict[str, Any]]) -> MusicEntities | None:
+    try:
+        return music_entities(load_music_settings().home_assistant, registry)
+    except LookupError as error:
+        print(f"music: skipped, {error}. Set up the Sonos and Music Assistant first (design doc v2/07 §3.2).")
+        return None
+
+
+async def show_only_the_music_assistant_player_to_assist(ha: HomeAssistant, entities: MusicEntities) -> None:
+    """Both integrations make a player for the one speaker. With only Music Assistant's exposed, "play X" never has two players of one name to
+    choose from; ducking reaches the Sonos integration's player through its automation, which does not need Assist."""
+    await ha.ws({"type": "homeassistant/expose_entity", "assistants": ["conversation"], "entity_ids": [entities.player], "should_expose": True})
+    await ha.ws({"type": "homeassistant/expose_entity", "assistants": ["conversation"], "entity_ids": [entities.speaker], "should_expose": False})
+    print(f"music: Assist sees {entities.player}; {entities.speaker} is hidden from it")
+
+
 # ---------------------------------------------------------------- main
 
 
@@ -430,7 +466,7 @@ async def main_async() -> None:
     await wait_for_api(ha)
     save_env("HA_BASE", ha.base)
     print(f"Home Assistant API at {ha.base}")
-    for name, step in (("onboarding", onboarding), ("addons", addons), ("integrations", integrations), ("pipeline", pipeline), ("weather", weather)):
+    for name, step in (("onboarding", onboarding), ("addons", addons), ("integrations", integrations), ("pipeline", pipeline), ("weather", weather), ("music", music)):
         if args.only and name not in args.only:
             continue
         await step(ha, args)

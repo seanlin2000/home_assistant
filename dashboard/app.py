@@ -22,6 +22,7 @@ from assistant_core.models import AgentEvent
 from dashboard.exchange_views import ExchangeStore
 from dashboard.generation_speed import local_midnight, local_now, today_speed
 from dashboard.memory_reader import MemoryReader
+from dashboard.music_views import MusicAccess, music_routes
 from dashboard.prompt_layout import prompt_layout
 from dashboard.pronunciation_views import PronunciationAccess, pronunciation_routes
 from dashboard.settings import STATIC_DIR, LlamaServerAccess
@@ -42,6 +43,7 @@ def build_app(
     llama_server: LlamaServerAccess | None = None,
     memory: MemoryReader | None = None,
     pronunciations: PronunciationAccess | None = None,
+    music: MusicAccess | None = None,
 ) -> Starlette:
     async def index(_request: Request) -> Response:
         return FileResponse(STATIC_DIR / "index.html")
@@ -120,6 +122,7 @@ def build_app(
         Route("/api/slots", slots),
         Route("/api/memory", memory_now),
         *(pronunciation_routes(pronunciations) if pronunciations else []),
+        *(music_routes(music) if music else []),
         Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),
     ]
     return Starlette(routes=routes, middleware=[Middleware(BaseHTTPMiddleware, dispatch=refuse_other_hosts)], lifespan=lifespan)

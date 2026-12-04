@@ -36,6 +36,7 @@ deslop = "deslop.cli:main"
 draw-diagram = "diagrams.cli:main"
 pr-refs = "pr_references.cli:main"
 pronunciations = "ops.pronunciations:main"
+music = "ops.music:main"
 kokoro-server = "voice.kokoro_server:main"
 manual-check = "manual_checks.cli:main"
 serving = "serving.cli:main"
@@ -86,7 +87,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["assistant_core", "assistant_mcp", "web_search_mcp", "calculator_mcp", "weather_mcp", "wikipedia_mcp", "sports_mcp", "broadway_mcp", "movies_mcp", "reddit_mcp", "newsletters_mcp", "restaurants_mcp", "subway_mcp", "stocks_mcp", "updates_mcp", "benchmark", "voice", "ops", "utils", "deslop", "pr_references", "manual_checks", "diagrams", "serving", "assistant_service", "dashboard", "speech_lab", "speech_server", "voice_server"]
+packages = ["assistant_core", "assistant_mcp", "web_search_mcp", "calculator_mcp", "weather_mcp", "wikipedia_mcp", "sports_mcp", "broadway_mcp", "movies_mcp", "reddit_mcp", "newsletters_mcp", "restaurants_mcp", "subway_mcp", "stocks_mcp", "updates_mcp", "benchmark", "voice", "ops", "utils", "deslop", "pr_references", "manual_checks", "diagrams", "serving", "assistant_service", "dashboard", "speech_lab", "speech_server", "voice_server", "music"]
 
 [tool.uv]
 required-version = ">=0.5"

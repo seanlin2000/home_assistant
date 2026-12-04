@@ -21,9 +21,9 @@ APP_SUPPORT_DIR="$HOME/Library/Application Support/studio-assistant"
 LOG_DIR="$HOME/Library/Logs/studio-assistant"
 # The dashboard's history (ops/paths.py). Service logs, health state and deploy records describe this Mac and stay behind.
 HISTORY_FOLDERS=(exchanges traces pipeline_runs)
-# The API keys' Keychain items, as web_search_mcp/brave_client.py and stocks_mcp/finnhub_client.py read them. Each travels as <account>.key.
+# The API keys' Keychain items, as web_search_mcp/brave_client.py and stocks_mcp/finnhub_client.py and the dashboard's Music tab (music/music_assistant.py) read them. Each travels as <account>.key.
 KEYCHAIN_SERVICE="studio-assistant"
-KEYCHAIN_ACCOUNTS=(brave-search-api finnhub-api)
+KEYCHAIN_ACCOUNTS=(brave-search-api finnhub-api music-assistant-token)
 
 DESTINATION=""
 DRY_RUN=false
@@ -96,7 +96,8 @@ stop_vm() {
 }
 
 export_keychain_key() {
-    # $1 the Keychain account. Without a Brave key the new Mac searches with SearXNG; without a Finnhub key it offers no stock quotes.
+    # $1 the Keychain account. Without a Brave key the new Mac searches with SearXNG; without a Finnhub key it offers no stock quotes; without a
+    # Music Assistant token the Music tab lists no podcast episodes.
     local account="$1" key
     key="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -a "$account" -w 2>/dev/null || true)"
     if [[ -z "$key" ]]; then
@@ -125,6 +126,7 @@ commit=$(git -C "$PROJECT_DIR" rev-parse HEAD)
 vm=$([[ -d "$MOVE_DIR/vm/$VM_NAME.utm" ]] && echo yes || echo no)
 brave_key=$([[ -s "$MOVE_DIR/brave-search-api.key" ]] && echo yes || echo no)
 finnhub_key=$([[ -s "$MOVE_DIR/finnhub-api.key" ]] && echo yes || echo no)
+music_assistant_token=$([[ -s "$MOVE_DIR/music-assistant-token.key" ]] && echo yes || echo no)
 EOF
 }
 
@@ -145,7 +147,7 @@ step ".env: addresses, passwords and the Home Assistant token"
 run cp "$PROJECT_DIR/.env" "$MOVE_DIR/env"
 run chmod 600 "$MOVE_DIR/env"
 
-step "API keys, the harness database, the Brave spend log, and the live pronunciation dictionaries with their last 10 versions ($APP_SUPPORT_DIR)"
+step "API keys, the harness database, the Brave spend log, and the live pronunciation dictionaries and music shortcuts and names with their last 10 versions ($APP_SUPPORT_DIR)"
 if [[ -d "$APP_SUPPORT_DIR" ]]; then run ditto "$APP_SUPPORT_DIR" "$MOVE_DIR/app-support"; fi
 
 step "the dashboard's history"
