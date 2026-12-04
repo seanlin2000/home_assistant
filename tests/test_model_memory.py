@@ -5,7 +5,7 @@ import struct
 from pathlib import Path
 
 from dashboard.gguf_header import MetadataValue, read_gguf_metadata
-from dashboard.model_memory import ServedModelMemory, kv_cache_bytes, resident_bytes, strata_kv_cache_bytes
+from dashboard.model_memory import ServedModelMemory, kv_cache_bytes, strata_kv_cache_bytes
 from serving.settings import ModelSettings, load_serving_config
 
 MIB = 1024**2
@@ -123,19 +123,14 @@ async def test_under_strata_the_drafter_file_and_second_slot_drop_out_and_its_ca
     assert (measured.slots, measured.prompt_cache_limit_bytes, measured.kv_cache_bytes) == (1, 0, None)  # conversation_cache_mib = 0; an unknown header
 
 
-def test_a_file_just_written_is_in_ram_and_never_counts_past_its_pages(tmp_path: Path) -> None:
-    path = tmp_path / "weights.bin"
-    path.write_bytes(b"\x01" * (4 * MIB))
-    assert 0 < resident_bytes(path) <= 4 * MIB
-
-
 async def test_residency_is_kept_half_a_minute_and_the_header_read_once(tmp_path: Path) -> None:
     path = tmp_path / "model.gguf"
     path.write_bytes(gguf_bytes([("general.architecture", STRING, gguf_string("unknown"))]))
     now = [0.0]
-    measured = ServedModelMemory(load_model=lambda: served_model(path), clock=lambda: now[0], load_engine=lambda: "llama-server")
+    resident = [MIB]
+    measured = ServedModelMemory(load_model=lambda: served_model(path), clock=lambda: now[0], load_engine=lambda: "llama-server", measure_file=lambda _: resident[0])
     first = await measured.current()
-    path.write_bytes(path.read_bytes() + b"\x00" * MIB)
+    resident[0] = 2 * MIB
     now[0] += 10
     kept = await measured.current()
     now[0] += 30
