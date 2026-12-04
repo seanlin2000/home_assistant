@@ -270,7 +270,7 @@ elif command -v utmctl >/dev/null && utmctl list 2>/dev/null | grep -q "$VM_NAME
     echo "    VM already registered"
 else
     echo "    no VM: move one with scripts/export_to_new_mac.sh on the old Mac, or create a fresh one:"
-    echo "      HAOS_VM_MEMORY_MB=3072 $TARGET_DIR/scripts/haos_vm.sh create   (then uv run python scripts/ha_setup.py --host <its address>)"
+    echo "      $TARGET_DIR/scripts/haos_vm.sh create   (then uv run python scripts/ha_setup.py --host <its address>)"
 fi
 
 step "nothing below needs you: the model download can take an hour, then the services start and Home Assistant is pointed here"
@@ -284,8 +284,8 @@ run "$TARGET_DIR/scripts/services.sh" install
 
 # ---------------------------------------------------------------- 7. Home Assistant
 if [[ -n "$FROM" ]]; then
-    step "pointing Home Assistant at this Mac (waits for it to boot; the first boot after a move takes a few minutes)"
-    run bash -c "cd '$TARGET_DIR' && uv run python scripts/ha_setup.py --only integrations --only pipeline"
+    step "pointing Home Assistant at this Mac, and its music automations (waits for it to boot; the first boot after a move takes a few minutes)"
+    run bash -c "cd '$TARGET_DIR' && uv run python scripts/ha_setup.py --only integrations --only pipeline --only music"
 
     step "the test question, through Home Assistant"
     run bash -c "cd '$TARGET_DIR' && uv run python -m ops.smoke"

@@ -146,7 +146,7 @@ At M8, the whole system moves to the new Mac with v1/10's tools. The laptop then
 | The harness's address and port | The harness's config file (doc 10) | Every address, port 8770 |
 | The tool server's address | The tool server's launchd agent, written by `scripts/services.sh` | `127.0.0.1:8765` from M2 |
 | The KV pool and the RAM prompt cache | `config/serving.toml`, `context_tokens` and `prompt_cache_mib` | 18,432 tokens and 1,024 MiB on the laptop; set per machine in M1 and M8 |
-| VM memory | `HAOS_VM_MEMORY_MB` | 3,072 MB on the new Mac, as in v1 |
+| VM memory and cores | `HAOS_VM_MEMORY_MB`, `HAOS_VM_CPUS` | 8,192 MB and 4 cores, raised on 2026-12-04 when Music Assistant's streams stalled at 3,072 MB and 2 cores (doc 07 §3.2) |
 
 ## 6. Failure modes
 
