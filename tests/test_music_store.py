@@ -10,12 +10,12 @@ from speech_server.settings import load_speech_settings
 from utils.revisioned_store_utils import HISTORY_VERSIONS_KEPT
 
 PLAYER = "media_player.living_room_2"
-PRE_ROMANCE = Shortcut(id=1, phrases=["play my eill song", "play pre romance"], uri="spotify://track/6rqhFgbbKwnb9MLmUQDhG6", name="Pre-Romance", line="eill · Pre-Romance", kind="Song")
-DAILY = Shortcut(id=2, phrases=["play the daily"], uri="spotify://podcast/3IM0lmZxpFAY7CwMuv9H4g", name="The Daily", line="podcast", kind="Podcast", latest_episode=True)
+PRE_ROMANCE = Shortcut(id=1, phrases=["play my eill song", "play pre romance"], uri="spotify--uq5N3SwD://track/6rqhFgbbKwnb9MLmUQDhG6", name="Pre-Romance", line="eill · Pre-Romance", kind="Song")
+DAILY = Shortcut(id=2, phrases=["play the daily"], uri="spotify--uq5N3SwD://podcast/3IM0lmZxpFAY7CwMuv9H4g", name="The Daily", line="podcast", kind="Podcast", latest_episode=True)
 
 
 def draft(**changes: object) -> dict:
-    return {"phrases": ["play my eill song"], "uri": "spotify://track/abc", "name": "Pre-Romance", "line": "eill", "kind": "Song"} | changes
+    return {"phrases": ["play my eill song"], "uri": "spotify--uq5N3SwD://track/abc", "name": "Pre-Romance", "line": "eill", "kind": "Song"} | changes
 
 
 @pytest.mark.parametrize("phrase", ["play [my] song", "play (a|b)", "play {anything}", "play <thing>", "play my song.", "x" * 81, "_hidden"])
@@ -106,7 +106,7 @@ def test_the_automation_has_a_trigger_and_a_branch_per_shortcut_named_by_its_id(
     assert daily["sequence"][0] == {
         "action": "music_assistant.play_media",
         "target": {"entity_id": PLAYER},
-        "data": {"media_id": "spotify://podcast/3IM0lmZxpFAY7CwMuv9H4g", "start_item": "latest"},
+        "data": {"media_id": "spotify--uq5N3SwD://podcast/3IM0lmZxpFAY7CwMuv9H4g", "start_item": "latest"},
     }
     assert daily["sequence"][1] == {"set_conversation_response": "Playing the latest The Daily."}
 

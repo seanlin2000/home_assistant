@@ -22,8 +22,8 @@ REGISTRY = [
     {"entity_id": PLAYER, "platform": "music_assistant"},
     {"entity_id": "assist_satellite.puck", "platform": "esphome"},
 ]
-TRACK = "spotify://track/6rqhFgbbKwnb9MLmUQDhG6"
-PODCAST = "spotify://podcast/3IM0lmZxpFAY7CwMuv9H4g"
+TRACK = "spotify--uq5N3SwD://track/6rqhFgbbKwnb9MLmUQDhG6"
+PODCAST = "spotify--uq5N3SwD://podcast/3IM0lmZxpFAY7CwMuv9H4g"
 NEW_SHORTCUT = {"phrases": ["play my eill song"], "uri": TRACK, "name": "Pre-Romance", "line": "eill · Pre-Romance", "kind": "Song"}
 SEARCH_REPLY = {
     "tracks": [
@@ -32,11 +32,11 @@ SEARCH_REPLY = {
             "uri": TRACK,
             "name": "Pre-Romance",
             "image": "https://i.scdn.co/image/abc",
-            "artists": [{"name": "eill", "uri": "spotify://artist/1"}],
-            "album": {"name": "Pre-Romance", "uri": "spotify://album/2"},
+            "artists": [{"name": "eill", "uri": "spotify--uq5N3SwD://artist/1"}],
+            "album": {"name": "Pre-Romance", "uri": "spotify--uq5N3SwD://album/2"},
         },
     ],
-    "artists": [{"media_type": "artist", "uri": "spotify://artist/1", "name": "eill"}],
+    "artists": [{"media_type": "artist", "uri": "spotify--uq5N3SwD://artist/1", "name": "eill"}],
 }
 
 
@@ -68,7 +68,7 @@ class FakeHomeAssistant:
         if path.startswith("/api/services/music_assistant/search"):
             return {"service_response": SEARCH_REPLY}
         if path.startswith("/api/services/media_player/browse_media"):
-            children = [{"media_content_id": "spotify://track/t1", "title": "Pre-Romance", "thumbnail": None}]
+            children = [{"media_content_id": "spotify--uq5N3SwD://track/t1", "title": "Pre-Romance", "thumbnail": None}]
             return {"service_response": {PLAYER: {"title": "Pre-Romance", "children": children}}}
         return []
 
@@ -103,8 +103,8 @@ class FakeMusicAssistant(MusicAssistant):
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         self.commands.append(json.loads(request.content))
-        episode = {"uri": "spotify://podcast_episode/e1", "name": "Monday", "duration": 1500, "metadata": {"release_date": "2026-12-01T10:00:00+00:00"}}
-        return httpx.Response(200, json=[episode, {"uri": "spotify://podcast_episode/e0", "name": "Older", "fully_played": True}])
+        episode = {"uri": "spotify--uq5N3SwD://podcast_episode/e1", "name": "Monday", "duration": 1500, "metadata": {"release_date": "2026-12-01T10:00:00+00:00"}}
+        return httpx.Response(200, json=[episode, {"uri": "spotify--uq5N3SwD://podcast_episode/e0", "name": "Older", "fully_played": True}])
 
 
 def access_for(tmp_path: Path, ha: FakeHomeAssistant, music_assistant: FakeMusicAssistant | None = None) -> MusicAccess:
@@ -230,7 +230,7 @@ async def test_search_returns_songs_then_artists_with_their_lines(tmp_path: Path
 async def test_an_album_opens_through_home_assistant_and_a_podcast_through_music_assistant(tmp_path: Path) -> None:
     music_assistant = FakeMusicAssistant()
     async with client_for(access_for(tmp_path, FakeHomeAssistant(), music_assistant)) as client:
-        album = (await client.post("/api/music/browse", json={"uri": "spotify://album/2"})).json()
+        album = (await client.post("/api/music/browse", json={"uri": "spotify--uq5N3SwD://album/2"})).json()
         podcast = (await client.post("/api/music/browse", json={"uri": PODCAST, "search": "monday"})).json()
 
     assert [song["name"] for song in album["songs"]] == ["Pre-Romance"]
@@ -238,7 +238,7 @@ async def test_an_album_opens_through_home_assistant_and_a_podcast_through_music
         ("Monday", "2026-12-01", 25, False),
         ("Older", None, None, True),
     ]
-    assert music_assistant.commands[0]["args"] == {"item_id": "3IM0lmZxpFAY7CwMuv9H4g", "provider_instance_id_or_domain": "spotify", "limit": 50, "search": "monday"}
+    assert music_assistant.commands[0]["args"] == {"item_id": "3IM0lmZxpFAY7CwMuv9H4g", "provider_instance_id_or_domain": "spotify--uq5N3SwD", "limit": 50, "search": "monday"}
 
 
 async def test_podcast_episodes_without_a_music_assistant_token_say_what_to_do(tmp_path: Path) -> None:

@@ -8,8 +8,8 @@ from pr_references.lint import lint
 from pr_references.references import find_references, mismatches
 from utils.live_pull_utils import PullRefused
 
-PRE_ROMANCE = Shortcut(id=1, phrases=["play my eill song"], uri="spotify://track/abc", name='Pre-Romance "live"', line="eill", kind="Song")
-DAILY = Shortcut(id=2, phrases=["play the daily"], uri="spotify://podcast/def", name="The Daily", line="podcast", kind="Podcast", latest_episode=True)
+PRE_ROMANCE = Shortcut(id=1, phrases=["play my eill song"], uri="spotify--uq5N3SwD://track/abc", name='Pre-Romance "live"', line="eill", kind="Song")
+DAILY = Shortcut(id=2, phrases=["play the daily"], uri="spotify--uq5N3SwD://podcast/def", name="The Daily", line="podcast", kind="Podcast", latest_episode=True)
 
 
 def live_copy(source: str, shortcuts: MusicShortcuts) -> LiveCopy:
