@@ -10,6 +10,8 @@ import asyncio
 import logging
 from pathlib import Path
 
+from music.settings import load_music_settings
+from music.store import live_names
 from speech_server.models import QwenRecognizer, download_model
 from speech_server.server import serve
 from speech_server.settings import SPEECH_CONFIG_PATH, SpeechSettings, load_speech_settings
@@ -40,7 +42,7 @@ def main() -> None:
         logging.getLogger(__name__).info("model ready at %s", download_model(settings))
         return
     thread = ModelThread()
-    recognizer = thread.run(QwenRecognizer, settings)
+    recognizer = thread.run(QwenRecognizer, settings, live_names(load_music_settings().tab.names_limit))
     thread.run(recognizer.warm_up)
     logging.getLogger(__name__).info("listening: speech to text on %s:%d", settings.server.host, settings.server.asr_port)
     asyncio.run(serve(SpeechWorker(recognizer, thread), settings))

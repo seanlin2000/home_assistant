@@ -10,6 +10,7 @@ The pronunciation dictionaries and the music shortcuts and names are kept this w
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Generic, NamedTuple, TypeVar
@@ -26,6 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 Snapshot = TypeVar("Snapshot", bound=BaseModel)  # a model with an integer `revision` field
+Built = TypeVar("Built")
 
 
 class StorePaths(NamedTuple):
@@ -87,6 +89,28 @@ class RevisionedStore(Generic[Snapshot]):
         for old_version in self.history_paths()[:-HISTORY_VERSIONS_KEPT]:
             old_version.unlink()
         return saved
+
+
+class LiveCopy(Generic[Snapshot, Built]):
+    """What a server builds from a store, rebuilt when the file it was read from changes, so a save in the dashboard applies from the next use
+    with no restart. A file that does not read keeps the last good build: a broken file must never stop the server."""
+
+    def __init__(self, store: RevisionedStore[Snapshot], build: Callable[[Snapshot], Built], initial: Built) -> None:
+        self._store = store
+        self._build = build
+        self._loaded_from: tuple[Path, int] | None = None
+        self.built = initial
+
+    def refresh(self) -> None:
+        path = self._store.source_path()
+        signature = (path, path.stat().st_mtime_ns) if path is not None else None
+        if signature == self._loaded_from:
+            return
+        try:
+            self.built = self._build(self._store.load())
+        except SnapshotMissing as error:
+            _LOGGER.error("keeping the previous copy of %s: %s", self._store.live_path.name, error)
+        self._loaded_from = signature
 
 
 def revision_of(history_path: Path) -> int:
