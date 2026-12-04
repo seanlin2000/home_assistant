@@ -3,7 +3,11 @@
 import mmap
 from pathlib import Path
 
-from dashboard.mapped_files import mapped_resident_bytes
+import pytest
+
+from dashboard.mapped_files import IS_MACOS, mapped_resident_bytes
+
+pytestmark = pytest.mark.skipif(not IS_MACOS, reason="the region table is macOS's (libproc); CI runs on Linux")
 
 FILE_BYTES = 64 * mmap.PAGESIZE
 

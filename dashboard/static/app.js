@@ -974,13 +974,12 @@ function memoryElements(view) {
   return [
     sectionHead(machine.name, machine.chip, `${memorySize(machine.total_bytes)} of RAM`, "read every 4 s"),
     memoryFigures(view),
-    overcountWarning(machine),
     el("p", { class: "panel-lead" }, "What fills the RAM right now. Each app counts only what it holds in RAM; what macOS has compressed for it or moved to disk is in the tables below."),
     ramBar(view),
     ramLegend(view),
     el("div", { class: "memory-tables" }, setupTable(view), othersTable(view)),
     el("p", { class: "memory-footnote" }, COMPRESSED_COLUMN_NOTE),
-  ].filter(Boolean);
+  ];
 }
 
 const COMPRESSED_COLUMN_NOTE =
@@ -999,14 +998,6 @@ function memoryFigures(view) {
     memoryFigure(swatch("mem-disk"), "on disk", memorySize(machine.swap_used_bytes), "in swap on the SSD · takes no RAM"),
     memoryFigure(el("span", { class: "figure-arrow", "aria-hidden": "true" }, "↑"), "read back from disk", readBackSize(view.swap_traffic), swapTrafficNote(view.swap_traffic)),
   );
-}
-
-// Shown only when the parts exceed the RAM: some page is counted twice (dashboard/memory_views.py machine_memory), and "macOS" alone would hide it.
-const OVERCOUNT_SHOWN_FROM = 1024 ** 3;
-function overcountWarning(machine) {
-  if (machine.overcounted_bytes < OVERCOUNT_SHOWN_FROM) return null;
-  const counted = machine.total_bytes + machine.overcounted_bytes;
-  return el("p", { class: "note-line warn" }, `The parts add up to ${memorySize(counted)}, ${memorySize(machine.overcounted_bytes)} more than the RAM: some memory is counted twice, so the figures below overstate it.`);
 }
 
 function memoryFigure(marker, name, value, note) {

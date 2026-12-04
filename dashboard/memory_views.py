@@ -11,6 +11,7 @@ footprint, so the part of each file macOS holds in RAM is added to the engine's 
 import re
 from collections import defaultdict
 from pathlib import PurePosixPath
+from typing import NamedTuple
 
 from pydantic import BaseModel, Field
 
@@ -74,7 +75,6 @@ class MachineMemory(BaseModel):
     compressed_bytes: int  # the RAM every app's compressed memory takes, packed together; macOS does not say whose is whose
     compressed_original_bytes: int  # the same memory at its size before compression
     macos_bytes: int  # the remainder: the system itself, and memory no single app owns
-    overcounted_bytes: int  # how far the other parts exceed the RAM; above 0, some page is counted twice and macos_bytes, at 0, hides it
     file_cache_bytes: int  # copies of files, which macOS drops the moment anything needs room
     unused_bytes: int
     swap_used_bytes: int  # on disk now: a level, which falls when memory is read back or its app quits
@@ -121,7 +121,8 @@ def memory_view(outputs: MemoryOutputs, model_memory: ModelMemory | None) -> Mem
     others = other_groups([process for process in processes if process.pid not in claimed])
     setup_ram = sum(group.ram_bytes for group in setup)
     others_ram = sum(group.ram_bytes for group in others)
-    return MemoryView(machine=machine_memory(outputs, setup_ram + others_ram), setup=setup, setup_ram_bytes=setup_ram, others=others, others_ram_bytes=others_ram)
+    held = HeldByApps(ram_bytes=setup_ram + others_ram, model_weights_bytes=sum(group.model_weights_bytes for group in setup))
+    return MemoryView(machine=machine_memory(outputs, held), setup=setup, setup_ram_bytes=setup_ram, others=others, others_ram_bytes=others_ram)
 
 
 def without_the_idle_alternatives(groups: list[ProcessGroup]) -> list[ProcessGroup]:
@@ -215,12 +216,18 @@ def plain_group(name: str, members: list[RunningProcess]) -> ProcessGroup:
     return ProcessGroup(name=name, processes=len(members), ram_bytes=ram, compressed_bytes=compressed)
 
 
-def machine_memory(outputs: MemoryOutputs, held_by_apps: int) -> MachineMemory:
+class HeldByApps(NamedTuple):
+    ram_bytes: int  # every app's RAM, the engine's model weights included
+    model_weights_bytes: int  # the model files' pages the engine maps
+
+
+def machine_memory(outputs: MemoryOutputs, held: HeldByApps) -> MachineMemory:
     """macOS's share is what is left once the apps, the compressed memory, the file cache, and the unused pages are counted, so the parts add up.
 
-    Model weights an engine maps are counted with the engine and not again in the file cache, because the GPU wires them while it serves: on
-    2026-12-04 llama-server's 2.9 GB of mapped weights on the laptop went to wired pages, and Strata's 47 GB on the Studio was not in its 27.6 GB of
-    file-backed pages. A file mapped for the CPU alone would be in both, and macOS does not say which pages those are, so overcounted_bytes shows it.
+    The one page counted twice can be a model file's page the engine maps that macOS also counts as file cache. A GPU engine's weights are wired,
+    not file cache (on 2026-12-04 llama-server's 2.9 GB on the laptop went to wired pages, and Strata's 47 GB on the Studio was not among its 27.6 GB
+    of file-backed pages), but a file mapped for the CPU alone is both, and macOS does not say which pages those are. So when the parts exceed the
+    RAM, the excess, up to the model weights, is taken out of the file cache, where the second count of those pages is.
     """
     page_size, pages = vm_stat_pages(outputs.vm_stat)
     total_text, swap_text, chip = (outputs.sysctl.splitlines() + ["", "", ""])[:3]
@@ -229,6 +236,8 @@ def machine_memory(outputs: MemoryOutputs, held_by_apps: int) -> MachineMemory:
     compressed_original = pages.get("Pages stored in compressor", 0) * page_size
     file_cache = (pages.get("File-backed pages", 0) + pages.get("Pages purgeable", 0)) * page_size
     unused = pages.get("Pages free", 0) * page_size
+    excess = max(held.ram_bytes + compressed + file_cache + unused - total, 0)
+    file_cache -= min(excess, held.model_weights_bytes, file_cache)
     swap = swap_sizes(swap_text)
     return MachineMemory(
         name=outputs.computer_name.strip(),
@@ -236,8 +245,7 @@ def machine_memory(outputs: MemoryOutputs, held_by_apps: int) -> MachineMemory:
         total_bytes=total,
         compressed_bytes=compressed,
         compressed_original_bytes=compressed_original,
-        macos_bytes=max(total - held_by_apps - compressed - file_cache - unused, 0),
-        overcounted_bytes=max(held_by_apps + compressed + file_cache + unused - total, 0),
+        macos_bytes=max(total - held.ram_bytes - compressed - file_cache - unused, 0),
         file_cache_bytes=file_cache,
         unused_bytes=unused,
         swap_used_bytes=swap.get("used", 0),

@@ -137,13 +137,13 @@ def test_a_shell_that_started_a_service_is_not_counted_as_the_service() -> None:
     assert (by_name["exchange dashboard"].processes, by_name["exchange dashboard"].ram_bytes) == (1, 64 * 1024**2)
 
 
-def test_macos_share_is_never_negative_and_what_the_parts_claim_past_the_ram_is_reported() -> None:
+def test_a_model_page_counted_twice_comes_out_of_the_file_cache_so_the_parts_still_add_up_to_the_ram() -> None:
     fits = memory_view(outputs(), served(MODEL_WEIGHTS_BYTES))
-    overflows = memory_view(outputs(), served(20 * GIB))
-    held_by_apps = overflows.setup_ram_bytes + overflows.others_ram_bytes
-    machine = overflows.machine
-    assert (fits.machine.overcounted_bytes, machine.macos_bytes) == (0, 0)
-    assert machine.overcounted_bytes == held_by_apps + machine.compressed_bytes + machine.file_cache_bytes + machine.unused_bytes - machine.total_bytes > 0
+    counted_twice = memory_view(outputs(), served(MODEL_WEIGHTS_BYTES + fits.machine.macos_bytes + GIB))  # 1 GiB of weights also in the file cache
+    machine = counted_twice.machine
+    pieces = [counted_twice.setup_ram_bytes, counted_twice.others_ram_bytes, machine.compressed_bytes, machine.macos_bytes, machine.file_cache_bytes, machine.unused_bytes]
+    assert machine.file_cache_bytes == fits.machine.file_cache_bytes - GIB
+    assert machine.macos_bytes == 0 and sum(pieces) == machine.total_bytes
 
 
 async def test_one_reading_serves_every_page_for_a_few_seconds() -> None:

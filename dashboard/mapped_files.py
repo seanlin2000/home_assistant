@@ -12,6 +12,7 @@ object's range of the file is counted once.
 import ctypes
 import ctypes.util
 import mmap
+import sys
 from pathlib import Path
 
 PROC_ALL_PIDS = 1
@@ -83,9 +84,12 @@ class RegionWithPath(ctypes.Structure):
     ]
 
 
-_LIBPROC = ctypes.CDLL(ctypes.util.find_library("proc"), use_errno=True)
-_LIBPROC.proc_listpidspath.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
-_LIBPROC.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+# libproc is macOS's. The dashboard runs only on a Mac; elsewhere (CI runs on Linux) no process is found using a file, so every file counts 0.
+IS_MACOS = sys.platform == "darwin"
+if IS_MACOS:
+    _LIBPROC = ctypes.CDLL(ctypes.util.find_library("proc"), use_errno=True)
+    _LIBPROC.proc_listpidspath.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
+    _LIBPROC.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
 
 
 def mapped_resident_bytes(path: Path) -> int:
@@ -101,6 +105,8 @@ def mapped_resident_bytes(path: Path) -> int:
 
 def processes_using(encoded_path: bytes) -> set[int]:
     """Every process with the file open or mapped; a process doing both is listed twice, hence the set."""
+    if not IS_MACOS:
+        return set()
     pids = (ctypes.c_int * MAX_PROCESSES)()
     filled = _LIBPROC.proc_listpidspath(PROC_ALL_PIDS, 0, encoded_path, PROC_LISTPIDSPATH_EXCLUDE_EVTONLY, pids, ctypes.sizeof(pids))
     return {pid for pid in pids[: max(filled, 0) // ctypes.sizeof(ctypes.c_int)] if pid > 0}
