@@ -5,13 +5,14 @@ A description is read once and kept while the restaurant keeps its award, so aft
 A city whose listing cannot be read keeps last month's restaurants, and a restaurant page that cannot be read leaves its description to be read when
 it is asked for. A bot check stops the whole refresh, since every later page would get one too; the last snapshot stays.
 
-Requests go one at a time, two seconds apart, with the browser user agent Michelin's firewall serves (utils/browser_utils.py), and every redirect is
-checked like the page reader's.
+Requests go one at a time, two seconds apart, through curl_cffi in a sandbox (utils/impersonate_utils.py): Michelin's firewall turns away any client
+without Chrome's TLS fingerprint. Every redirect is checked like the page reader's. A bot check upgrades curl_cffi once and reads the page again,
+since a stale fingerprint is the likeliest cause.
 """
 
 import asyncio
 import logging
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, date, datetime
 
 import httpx
@@ -20,13 +21,16 @@ from restaurants_mcp.cities import GUIDE_CITIES, GuideCity
 from restaurants_mcp.michelin_pages import ListingPage, RestaurantPage, UnexpectedPage, read_listing_page, read_restaurant_page
 from restaurants_mcp.restaurants import Restaurant, RestaurantsSnapshot
 from restaurants_mcp.settings import RestaurantsSettings
-from utils.browser_utils import chosen_user_agent
+from utils.impersonate_utils import ImpersonatingTransport, ImpersonationUnavailable
 from utils.snapshot_utils import ListingsUnavailable, SnapshotMissing, read_snapshot, write_snapshot
 from web_search_mcp.page_failures import is_bot_check
 from web_search_mcp.url_guard import Resolver, UnsafeUrl, get_with_checked_redirects, system_resolver
 
 OK = 200
+HEADERS = {"Accept-Language": "en-US,en;q=0.9"}
 _LOGGER = logging.getLogger(__name__)
+
+Upgrade = Callable[[], Awaitable[bool]]
 
 
 class MichelinUnavailable(ListingsUnavailable):
@@ -48,14 +52,19 @@ def refresh_is_due(settings: RestaurantsSettings, today: date) -> bool:
 async def refresh_restaurants_snapshot(settings: RestaurantsSettings, transport: httpx.AsyncBaseTransport | None = None, resolver: Resolver = system_resolver) -> RestaurantsSnapshot:
     """Reads the guide and replaces the snapshot. A refresh that stops raises before anything is written, so the last good snapshot stays."""
     previous = last_restaurants(settings)
-    headers = {"User-Agent": chosen_user_agent(settings.user_agent), "Accept-Language": "en-US,en;q=0.9"}
-    async with httpx.AsyncClient(timeout=settings.timeout_seconds, follow_redirects=False, headers=headers, transport=transport) as client:
-        guide = MichelinGuide(client, settings, resolver)
+    transport = transport or ImpersonatingTransport()
+    upgrade = transport.upgrade_once if isinstance(transport, ImpersonatingTransport) else no_upgrade
+    async with httpx.AsyncClient(timeout=settings.timeout_seconds, follow_redirects=False, headers=HEADERS, transport=transport) as client:
+        guide = MichelinGuide(client, settings, resolver, upgrade)
         listed = await guide.read_cities(GUIDE_CITIES, previous)
         restaurants = [await guide.described(restaurant, previous) for restaurant in listed]
     snapshot = RestaurantsSnapshot(refreshed_at=datetime.now(UTC), restaurants=restaurants)
     write_snapshot(settings.snapshot_path, snapshot)
     return snapshot
+
+
+async def no_upgrade() -> bool:
+    return False
 
 
 def last_restaurants(settings: RestaurantsSettings) -> dict[str, Restaurant]:
@@ -67,8 +76,9 @@ def last_restaurants(settings: RestaurantsSettings) -> dict[str, Restaurant]:
 
 
 class MichelinGuide:
-    def __init__(self, client: httpx.AsyncClient, settings: RestaurantsSettings, resolver: Resolver) -> None:
-        self.client, self.settings, self.resolver = client, settings, resolver
+    def __init__(self, client: httpx.AsyncClient, settings: RestaurantsSettings, resolver: Resolver, upgrade: Upgrade = no_upgrade) -> None:
+        """upgrade is called after a bot check and says whether the page is worth reading again."""
+        self.client, self.settings, self.resolver, self.upgrade = client, settings, resolver, upgrade
 
     async def read_cities(self, cities: Iterable[GuideCity], previous: dict[str, Restaurant]) -> list[Restaurant]:
         """Each restaurant once, under the first city that lists it."""
@@ -126,15 +136,22 @@ class MichelinGuide:
             raise MichelinPageUnreadable(f"{url}: {error}") from error
 
     async def page_html(self, url: str) -> str:
-        await asyncio.sleep(self.settings.seconds_between_requests)
-        try:
-            response = await get_with_checked_redirects(self.client, url, self.resolver, {})
-        except UnsafeUrl as error:
-            raise MichelinUnavailable(f"Michelin pointed the refresh at an address it must not read ({error})") from error
-        except httpx.HTTPError as error:
-            raise MichelinPageUnreadable(f"no answer for {url} ({type(error).__name__})") from error
+        response = await self.fetched(url)
+        if is_bot_check(response) and await self.upgrade():
+            response = await self.fetched(url)
         if is_bot_check(response):
-            raise MichelinUnavailable("Michelin answered with a bot check; the browser user agent may be out of date")
+            raise MichelinUnavailable("Michelin answered with a bot check; curl_cffi's copy of Chrome's fingerprint may be out of date")
         if response.status_code != OK:
             raise MichelinPageUnreadable(f"{url} answered {response.status_code}")
         return response.text
+
+    async def fetched(self, url: str) -> httpx.Response:
+        await asyncio.sleep(self.settings.seconds_between_requests)
+        try:
+            return await get_with_checked_redirects(self.client, url, self.resolver, {})
+        except UnsafeUrl as error:
+            raise MichelinUnavailable(f"Michelin pointed the refresh at an address it must not read ({error})") from error
+        except ImpersonationUnavailable as error:
+            raise MichelinUnavailable(str(error)) from error
+        except httpx.HTTPError as error:
+            raise MichelinPageUnreadable(f"no answer for {url} ({type(error).__name__}: {error})") from error
