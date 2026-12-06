@@ -143,7 +143,7 @@ The tool is registered only when the key file exists (§6). Routing is off for t
 
 ### 3.5 The updates section
 
-The `updates` tool gains a section `prices`, on by default, after `newsletters`:
+The `updates` tool gains a section `prices`, after `newsletters`. It is **off by default**, like `broadway_closings`: `UpdatesSettings.default_off` names it, so it is listed under the tool's `include` argument and appears only when the user asks for it ("any updates, with prices?"). Taking it out of `UPDATES_DEFAULT_OFF` turns it on for every call.
 
 | | |
 |---|---|
