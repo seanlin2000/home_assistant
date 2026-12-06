@@ -31,7 +31,9 @@ rule() {
         return 1
     fi
     echo "# studio-assistant: the health check turns off address learning on the VM's Wi-Fi bridge and clears this Mac's address from it."
-    echo "$USER ALL=(root) NOPASSWD: $IFCONFIG $BRIDGE -learn $interface, $IFCONFIG $BRIDGE deladdr $hardware"
+    # sudoers reads ":" in a command's arguments as part of its own syntax, so each one in the address is escaped; sudo matches the command
+    # against the unescaped text.
+    echo "$USER ALL=(root) NOPASSWD: $IFCONFIG $BRIDGE -learn $interface, $IFCONFIG $BRIDGE deladdr ${hardware//:/\\:}"
 }
 
 install_rule() {
