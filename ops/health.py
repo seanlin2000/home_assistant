@@ -27,7 +27,7 @@ from assistant_service.settings import load_harness_config
 from newsletters_mcp.mailbox import NotSetUp
 from newsletters_mcp.settings import NewslettersSettings, newsletters_settings_from_environment
 from newsletters_mcp.store import PullStatus, read_status
-from ops import paths
+from ops import paths, wifi_bridge
 from ops.pipeline_runs import PipelineRunLog
 from ops.searxng_demand import SearxngPolicy, SearxngVerdict, judge_searxng_demand, read_searxng_demand
 from serving.settings import load_serving_config, read_api_key
@@ -138,7 +138,7 @@ class SearxngWatch(BaseModel):
 
 
 class Action(BaseModel):
-    kind: str  # kickstart | searxng_up | searxng_off | vm_start
+    kind: str  # kickstart | searxng_up | searxng_off | vm_start | bridge_repair
     target: str
     reason: str
 
@@ -186,6 +186,7 @@ async def run_checks(settings: Settings, full: bool = False) -> dict[str, Check]
             timed("searxng", check_searxng(client, settings, full)),
             timed("home_assistant", check_home_assistant(client, settings)),
             timed("vm", asyncio.to_thread(check_vm, settings.vm_name)),
+            timed("wifi_bridge", asyncio.to_thread(check_wifi_bridge)),
             timed("browser", asyncio.to_thread(check_browser_agent, CHROME_RELEASE_PATH, date.today())),
             timed("newsletters", asyncio.to_thread(check_newsletters_pull, newsletters_settings_from_environment(), datetime.now().astimezone())),
             timed("stocks", asyncio.to_thread(check_stocks_key, finnhub_key_stored)),
@@ -321,6 +322,23 @@ def utm_unreachable(utmctl_output: str) -> bool:
     return any(marker in utmctl_output for marker in UTM_UNREACHABLE_MARKERS)
 
 
+def check_wifi_bridge() -> Check:
+    interface = wifi_bridge.read_wifi_interface()
+    if not interface:
+        return Check(ok=None, detail="cannot read this Mac's network interface")
+    return wifi_bridge_check(wifi_bridge.read_bridge(interface), interface)
+
+
+def wifi_bridge_check(reading: wifi_bridge.BridgeReading | None, interface: str) -> Check:
+    if reading is None:
+        return Check(ok=None, detail=f"no Wi-Fi bridge on {interface} (the VM is stopped or bridged to Ethernet)")
+    if reading.own_address_cached:
+        return Check(ok=False, detail=f"{wifi_bridge.BRIDGE} holds this Mac's address as out on {interface}, so the VM cannot reach the Mac")
+    if reading.learning:
+        return Check(ok=False, detail=f"{wifi_bridge.BRIDGE} learns addresses on {interface}, so the next echo from Wi-Fi cuts the VM off from the Mac")
+    return Check(ok=True, detail=f"learning off on {interface}")
+
+
 def check_browser_agent(path: Path, today: date) -> Check:
     """Which Chrome the page reader and the listings refreshes name. A record the nightly refresh stopped updating fails: sites start turning an agent
     away within weeks of its version going stale."""
@@ -440,15 +458,26 @@ def decide_actions(checks: dict[str, Check], state: State, policy: Policy, now: 
     for name in LAUNCHD_SERVICES:
         if failures.get(name, 0) >= policy.agent_failures and cooled(state, f"kickstart:{name}", policy.agent_cooldown_seconds, now):
             actions.append(Action(kind="kickstart", target=name, reason=f"{name} failed {failures[name]} checks in a row"))
-    # A running VM is never restarted when Home Assistant stops answering: on the Studio that is usually the Wi-Fi bridge losing the path
-    # from this Mac to the VM, which a reboot does not cure, and utmctl stop powers the VM off, which leaves the voice puck holding a dead connection.
+    # A running VM is never restarted when Home Assistant stops answering: on the Studio that was usually the Wi-Fi bridge holding this Mac's
+    # address as out on Wi-Fi, which a reboot does not cure and the bridge repair below does, and utmctl stop powers the VM off, which leaves the
+    # voice puck holding a dead connection.
     vm_check = checks.get("vm") if policy.manage_vm else None
     if vm_check is not None and vm_check.ok is False and cooled(state, "vm_start:vm", policy.vm_start_cooldown_seconds, now):
         actions.append(Action(kind="vm_start", target="vm", reason=f"vm is {vm_check.detail}"))
+    repair = wifi_bridge_repair(checks.get("wifi_bridge"))
+    if repair is not None:
+        actions.append(repair)
     restart = llama_restart(checks.get("llama"), llama_watch or LlamaWatch())
     if restart is not None and cooled(state, LLAMA_RESTART_KEY, policy.agent_cooldown_seconds, now) and LLAMA_RESTART_KEY not in {action.key for action in actions}:
         actions.append(restart)
     return actions
+
+
+def wifi_bridge_repair(bridge: Check | None) -> Action | None:
+    """At the first check that finds it, with no cooldown: the repair is two quick commands, and until it runs the VM cannot reach the Mac."""
+    if bridge is None or bridge.ok is not False:
+        return None
+    return Action(kind="bridge_repair", target="wifi_bridge", reason=bridge.detail)
 
 
 def cooled(state: State, action_key: str, cooldown_seconds: float, now: float) -> bool:
@@ -504,6 +533,8 @@ def execute(action: Action, settings: Settings) -> str:
         result = subprocess.run([str(SEARXNG_SCRIPT), "off"], capture_output=True, text=True, timeout=SEARXNG_STOP_TIMEOUT_SECONDS)
     elif action.kind == "vm_start":
         result = subprocess.run(["utmctl", "start", settings.vm_name], capture_output=True, text=True, timeout=60)
+    elif action.kind == "bridge_repair":
+        result = wifi_bridge.repair_bridge()
     else:
         raise ValueError(f"unknown action {action.kind}")
     outcome = "ok" if result.returncode == 0 else f"exit {result.returncode}: {(result.stderr or result.stdout).strip()[:120]}"
