@@ -74,6 +74,9 @@ class TrackedItem:
 @dataclass(frozen=True)
 class PriceAlert:
     watch_id: int
+    kind: str
+    label: str
+    target_cents: int | None
     created_at: datetime
     price_cents: int
     previous_low_cents: int | None
@@ -182,6 +185,9 @@ def flight_fare(detail: dict[str, Any]) -> FlightFare:
 def price_alert(alert: dict[str, Any]) -> PriceAlert:
     return PriceAlert(
         watch_id=alert["watch_id"],
+        kind=alert["kind"],
+        label=alert["label"],
+        target_cents=alert["target_cents"],
         created_at=datetime.fromisoformat(alert["created_at"]),
         price_cents=alert["price_cents"],
         previous_low_cents=alert["previous_low_cents"],

@@ -9,7 +9,8 @@ from updates_mcp.sections import UpdateSection
 
 
 class UpdatesSettings(BaseModel):
-    default_off: list[UpdateSection] = ["broadway_closings"]  # the user's choice (2026-11-21); UPDATES_DEFAULT_OFF takes names separated by commas
+    # The user's choices: Broadway closings (2026-11-21) and prices (2026-12-06). UPDATES_DEFAULT_OFF takes names separated by commas.
+    default_off: list[UpdateSection] = ["broadway_closings", "prices"]
     max_words: int = 900  # seven sections of a few lines each; the newsletters and anime lists are the long ones
 
     @field_validator("default_off", mode="before")

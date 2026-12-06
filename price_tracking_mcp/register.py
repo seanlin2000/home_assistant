@@ -15,7 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from price_tracking_mcp.matching import find_items
-from price_tracking_mcp.render import PriceReport, everything_text, item_block, no_match_text, several_items_text
+from price_tracking_mcp.render import PriceReport, alerts_section_text, everything_text, item_block, no_match_text, several_items_text
 from price_tracking_mcp.settings import PriceTrackingSettings
 from price_tracking_mcp.tracker_client import PriceAlert, TrackerClient, TrackerRefusedKey, TrackerUnavailable, tracker_api_key
 
@@ -69,6 +69,13 @@ async def tracked_prices_text(spoken: str, client: TrackerClient, now: datetime)
     if not match.matched:
         return no_match_text(spoken, items, report)
     return item_block(match.items[0], report) if len(match.items) == 1 else several_items_text(spoken, match.items, report)
+
+
+async def morning_alerts_text(client: TrackerClient, now: datetime) -> str:
+    """The updates tool's Prices section: the alerts since the last daily check began, so a Check now from the app since then counts too."""
+    last_check_at = await client.last_check_started_at()
+    alerts = await client.alerts_since(last_check_at) if last_check_at else []
+    return alerts_section_text(PriceReport(alerts_by_item=latest_alert_of_each_item(alerts), last_check_at=last_check_at, now=now))
 
 
 def latest_alert_of_each_item(alerts: list[PriceAlert]) -> dict[int, PriceAlert]:

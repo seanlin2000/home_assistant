@@ -193,13 +193,14 @@ async def test_broadway_previews_and_closings_are_two_sections_within_sixty_days
     [
         ([], [], ["newsletters", "warriors", "new_movies", "anime", "broadway_previews"]),
         (["anime"], [], ["newsletters", "warriors", "new_movies", "broadway_previews"]),
-        ([], ["broadway_closings"], list(SECTIONS)),
+        ([], ["broadway_closings", "prices"], list(SECTIONS)),
+        ([], ["prices"], ["newsletters", "prices", "warriors", "new_movies", "anime", "broadway_previews"]),
         (["broadway_closings"], ["broadway_closings"], ["newsletters", "warriors", "new_movies", "anime", "broadway_previews"]),
         (["broadway_previews"], ["broadway_closings"], ["newsletters", "warriors", "new_movies", "anime", "broadway_closings"]),
     ],
 )
 def test_default_off_sections_stay_off_whatever_is_skipped_until_included(skip: list[str], include: list[str], shown: list[str]) -> None:
-    assert shown_sections(skip, include, ["broadway_closings"]) == shown  # type: ignore[arg-type]
+    assert shown_sections(skip, include, UpdatesSettings().default_off) == shown  # type: ignore[arg-type]
 
 
 async def test_a_skip_list_from_the_model_never_brings_closings_back(tmp_path: Path) -> None:

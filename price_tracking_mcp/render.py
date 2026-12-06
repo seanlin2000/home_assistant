@@ -27,6 +27,28 @@ class PriceReport:
         return self.now.astimezone(NEW_YORK).date()
 
 
+def alerts_section_text(report: PriceReport) -> str:
+    """The updates tool's Prices section (design doc v2/18 section 3.5): each item's latest alert since the last daily check began, newest first."""
+    if report.last_check_at is None:
+        return "Prices: the price tracker has not finished a daily check yet."
+    check = check_name(report.last_check_at, report)
+    latest = sorted(report.alerts_by_item.values(), key=lambda alert: alert.created_at, reverse=True)
+    if not latest:
+        return f"Prices: no new lows and no targets reached in {check}."
+    return "\n".join([f"Prices, from {check}:", *(f"- {spoken_label(alert.label)}: {alert_news(alert)}" for alert in latest)])
+
+
+def alert_news(alert: PriceAlert) -> str:
+    """ "a new low of $642 for the stay, down from $709; at or below your $600 target"."""
+    price = cents(alert.price_cents) + (" for the stay" if alert.kind == "hotel" else "")
+    parts = []
+    if alert.new_low:
+        parts.append(f"a new low of {price}" + (f", down from {cents(alert.previous_low_cents)}" if alert.previous_low_cents is not None else ""))
+    if alert.below_target and alert.target_cents is not None:
+        parts.append(f"at or below your {cents(alert.target_cents)} target" + ("" if alert.new_low else f" at {price}"))
+    return "; ".join(parts)
+
+
 def everything_text(items: list[TrackedItem], report: PriceReport) -> str:
     shown = [item for item in items if item.active] or items
     count = f"{len(shown)} item{'' if len(shown) == 1 else 's'}"
