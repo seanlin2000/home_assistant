@@ -62,7 +62,7 @@ The tool server calls three of the API's requests, all reads, at `http://127.0.0
 
 | Request | Fields used | For |
 |---|---|---|
-| `GET /watches` | `label`, `kind`, `spec`, `target_cents`, `active`, `now`, `lowest`, `last_failure` | Every tracked item with its latest good check (`now`) and its lowest check (`lowest`), each with a price, a time, and a `detail` (Amazon: in stock; flight: dates, airline, stops, departure; hotel: nightly price and nights) |
+| `GET /watches` | `label`, `keywords`, `kind`, `spec`, `target_cents`, `active`, `now`, `lowest`, `last_failure` | Every tracked item with its latest good check (`now`) and its lowest check (`lowest`), each with a price, a time, and a `detail` (Amazon: in stock; flight: dates, airline, stops, departure; hotel: nightly price and nights) |
 | `GET /alerts?since=<time>` | `watch_id`, `price_cents`, `previous_low_cents`, `target_cents`, `new_low`, `below_target` | Which items hit a new low or their target in this morning's check |
 | `GET /health` | `last_run.started_at`, `last_run.finished_at` | When this morning's check ran, the start of "this morning's alerts" |
 
@@ -70,14 +70,21 @@ The replies are pinned by the saved examples in that repository's `contract/` fo
 
 ### 3.2 Finding the item the user means
 
-With no item, the tool reports everything being checked. With one, it matches the item's words against each tracked item:
+With no item, the tool reports everything being checked. With one, it looks for the item in two steps.
+
+**Keywords first.** Each tracked item may carry up to ten other names, its `keywords`, which the user types in the Price Tracker app's "Also called" field ("SF trip", "Christmas flight", "San Francisco"). The tracker only stores them; this tool is what reads them.
 
 1. **The item's words.** Lowercase letters and digits, less the filler words "the", "a", "my", "price", "prices", "tracked" and "watch".
-2. **Each tracked item's words.** Its label, its kind ("amazon"; "flight", "flights", "fly"; "hotel", "stay", "room"), and for a flight its two airport codes.
-3. **The best match wins.** The item with the most words in common is reported. Items that tie are all reported, and the model says which it means or asks.
-4. **No match is still an answer.** If no word matches, the result says "Nothing tracked matched X" and lists everything tracked, so the model can pick the right one or ask, instead of saying it found nothing.
+2. **A keyword matches** when every one of its words is among the item's words, so "is the Christmas flight cheaper" matches the keyword "Christmas flight".
+3. **Items with a matching keyword are reported**, and no other. Two items sharing the keyword are both reported, and the model asks which.
 
-"The San Francisco flight" matches a flight by the word "flight". A city name alone does not match airport codes; with two flights tracked, the model hears both and asks which.
+**Then the name.** When no keyword matches:
+
+1. **Each tracked item's words.** Its label, its kind ("amazon"; "flight", "flights", "fly"; "hotel", "stay", "room"), and for a flight its two airport codes.
+2. **The best match wins.** The item with the most words in common is reported. Items that tie are all reported, and the model says which it means or asks.
+3. **No match is still an answer.** If no word matches, the result says "Nothing tracked matched X" and lists everything tracked, so the model can pick the right one or ask, instead of saying it found nothing.
+
+"The San Francisco flight" matches a flight whose keywords include "San Francisco"; without one, it matches by the word "flight", and with two flights tracked the model hears both and asks which. There is no city-to-airport table: a keyword does the same job for the places the user actually flies to.
 
 Items whose dates have passed (`active` false) are left out of the full list but can still be found by name, with the note "no longer checked: its dates have passed".
 
