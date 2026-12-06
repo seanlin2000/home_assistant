@@ -2,6 +2,7 @@
 repair depends on, written by scripts/wifi_bridge_sudoers.sh against stand-ins for the commands it runs."""
 
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -196,7 +197,18 @@ def test_the_rule_allows_exactly_the_commands_the_repair_runs(tmp_path: Path) ->
     allowed = rule.split("NOPASSWD: ", 1)[1].split(", ")
 
     assert rule.startswith("studio ALL=(root) NOPASSWD: ")
-    assert allowed == [" ".join(command[2:]) for command in repair], "a command the rule does not name word for word asks for a password"
+    assert [command.replace("\\:", ":") for command in allowed] == [" ".join(command[2:]) for command in repair], "a command the rule does not name word for word asks for a password"
+
+
+@pytest.mark.skipif(shutil.which("visudo", path="/usr/sbin:/usr/bin:/sbin") is None, reason="visudo is not installed")
+def test_visudo_accepts_the_rule(tmp_path: Path) -> None:
+    """The real visudo, not a stand-in: on 2026-12-06 it rejected the first rule, whose unescaped colons in the address are sudoers syntax."""
+    rule_file = tmp_path / "rule"
+    rule_file.write_text(run_sudoers_script(tmp_path, "show").stdout)
+
+    check = subprocess.run([shutil.which("visudo", path="/usr/sbin:/usr/bin:/sbin"), "-cf", str(rule_file)], capture_output=True, text=True)
+
+    assert check.returncode == 0, check.stdout + check.stderr
 
 
 def test_install_checks_the_rule_before_putting_it_in_place(tmp_path: Path) -> None:
