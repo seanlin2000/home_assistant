@@ -8,7 +8,7 @@ v1 built a voice assistant whose text-in, text-out path works end to end: a spok
 
 1. **Memory.** When a conversation ends, the assistant saves a short summary of it as its own note, and later questions draw on the notes that match. Today it sees only a few minutes of Home Assistant's chat history. You read, edit, and delete the notes yourself in Obsidian.
 2. **Several tools per question.** "Is it warmer in Lisbon than here tomorrow, and by how much?" needs a forecast for two places and a subtraction. The loop plans for that and keeps the context small enough for a small model.
-3. **More tools.** Weather for any place, NBA and NFL statistics, Reddit threads, live subway arrivals (doc 15), and stock quotes (doc 16) now; Gmail newsletters, a shared calendar, X posts, and bank statements after the new Mac (doc 14).
+3. **More tools.** Weather for any place, NBA and NFL statistics, Reddit threads, live subway arrivals (doc 15), stock quotes (doc 16), and tracked prices (doc 18) now; Gmail newsletters, a shared calendar, X posts, and bank statements after the new Mac (doc 14).
 4. **Speed and control.** llama.cpp's `llama-server` replaces Ollama, so the harness controls prompt caching, context size, and every serving setting directly.
 
 Security outranks all four. Every new capability is designed around one assumption: a web page, email, or post will sometimes talk the model into something, so code, not the model, decides what reaches memory and what leaves the house (doc 12).
@@ -164,6 +164,7 @@ v1's boundary still holds: audio, transcripts, the model, and inference stay on 
 | Search queries | As in v1, plus a guard: no query or URL may carry a private detail from memory that you did not say yourself in that exchange (doc 12). |
 | Subway stations | MTA sees the Studio fetch its whole feeds, never which station you asked about: stations are matched on the Mac (doc 15). |
 | Stock quotes | Finnhub sees which companies and tickers are asked about, under the assistant's own key (doc 16). |
+| Tracked prices | Amazon and Google see the Studio read each tracked product page, flight search, and hotel search once a morning, as a Chrome browser from the home's address. Questions to Jarvis about them never leave the Mac (doc 18). |
 | Music | Spotify sees what you search for and play, through Music Assistant; the browser loads cover art from Spotify's image servers; Apple sees podcast searches (doc 07). |
 | Gmail, calendar, X, bank | After the new Mac, each under its own least-privilege access (doc 14). |
 
