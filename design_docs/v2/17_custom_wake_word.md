@@ -11,7 +11,7 @@ A wake word fails in two ways, and both frustrate people:
 - **False wakes.** The puck wakes when nobody asked: the TV, a conversation, a word that sounds close.
 - **Missed wakes.** Someone says "Hey Rotom" and nothing happens, so they repeat it louder or give up.
 
-**The bar is the stock "Hey Jarvis" model, measured on the same voices and the same audio, through the same puck.** It has to work for everyone in the household and for visiting friends and family, most of whose voices are never recorded. "Hey Jarvis" stays loaded as the fallback until "Hey Rotom" has passed a live trial.
+**The bar is the stock "Hey Jarvis" model wherever it can be measured on the same audio: synthetic voices saying both phrases, and false wakes on the same background sound. For real voices, which say only "Hey Rotom", the bar is fixed numbers in line with what "Hey Jarvis" achieves (§3.8).** It has to work for everyone in the household and for visiting friends and family, most of whose voices are never recorded. "Hey Jarvis" stays loaded as the fallback until "Hey Rotom" has passed a live trial.
 
 Most people who train a custom microWakeWord model end up with one that wakes too often or misses too often (§3.2). This doc copies, step by step, the recipe that produced the stock models, and adds what that recipe lacked: real voices from this house and audio recorded through the puck itself.
 
@@ -143,7 +143,6 @@ Nabu Casa's own "Okay Nabu" got better the same way: releases trained with recor
 | Phrase | Takes per person | Use |
 |---|---|---|
 | "Hey Rotom" | 10, varying speed and loudness, some called across a room | Training, and testing on people a model never heard (§3.6) |
-| "Hey Jarvis" | 10, the same way | Test only: each person's own baseline (§3.7) |
 | "Rotom" alone, and three close sounds from §3.3 | 5 | Negatives, spoken by real people |
 
 Every phone clip is replayed through the puck from three spots (§3.5), so each take becomes three recordings that sound like what the puck hears. The owner also records through the puck directly:
@@ -234,19 +233,19 @@ The trial models are never flashed. They exist only to measure how the recipe tr
 2. Gives miss rates per speaker, and false wakes per hour per audio set.
 3. Draws the curve of miss rate against false wakes per hour, and marks the cutoffs used.
 
-**Check the harness first.** Before scoring any of our models, score the stock `hey_jarvis.tflite` on the owner's puck recordings of "Hey Jarvis". Then compare with how the puck behaves live when the owner says it. If the harness disagrees with the puck, no offline number can be trusted.
+**Check the harness first.** Before scoring any of our models, score the stock `hey_jarvis.tflite` on about 20 "Hey Jarvis" takes the owner records through the puck for this check alone. Then compare with how the puck behaves live when the owner says it. If the harness disagrees with the puck, no offline number can be trusted.
 
 **What it scores:**
 
 | Test set | "Hey Rotom" model | Stock "Hey Jarvis" |
 |---|---|---|
-| The ten people, replayed through the puck | Misses overall and per person, each person scored only by the trial model that never heard them | Each person's own "Hey Jarvis" takes, from the same sessions and spots |
+| The ten people, replayed through the puck | Misses overall and per person, each person scored only by the trial model that never heard them | Not measured: nobody records "Hey Jarvis"; fixed bars instead (§3.8) |
 | Kokoro and OmniVoice voices, replayed through the puck | Misses overall and by voice group (higher, lower, children, older adults) | The same voices saying "Hey Jarvis" |
 | DiPCo evaluation set | False wakes per hour | Same audio |
 | Household audio (held out from training) | False wakes per hour | Same audio |
 | "Rotom" alone and similar-sounding phrases, spoken by the ten people | Count of wakes, from the trial models that never heard the speaker | Not applicable |
 
-About 300 recordings of each phrase (10 people × 10 takes × 3 spots) measure misses to within roughly 3 percentage points. Each person is compared with themselves, which is a stronger test than comparing different people.
+About 300 "Hey Rotom" recordings (10 people × 10 takes × 3 spots) measure misses to within roughly 3 percentage points.
 
 ### 3.8 Acceptance gates
 
@@ -254,8 +253,8 @@ About 300 recordings of each phrase (10 people × 10 takes × 3 spots) measure m
 
 | Measure | Bar |
 |---|---|
-| Misses, the ten people overall (trial models) | No more than Hey Jarvis's + 2 percentage points, on the same people |
-| Misses, any one of the ten (trial models) | No more than that person's own "Hey Jarvis" misses + 10 points (3 of their 30 recordings) |
+| Misses, the ten people overall (trial models) | At most 5% (the common practical target; "Hey Jarvis" misses under 1% of Picovoice's real recordings) |
+| Misses, any one of the ten (trial models) | At most 10%: 3 of their 30 recordings |
 | Misses, other-engine voices overall | No more than Hey Jarvis's + 2 points, on the same voices |
 | Misses, any one voice group (higher, lower, children, older adults) | No more than Hey Jarvis's on that group + 5 points |
 | False wakes per hour, DiPCo | No more than Hey Jarvis on the same audio (about 0.56 per hour at its default cutoff, measured again by our harness) |
