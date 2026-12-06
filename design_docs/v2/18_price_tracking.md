@@ -94,7 +94,7 @@ Items whose dates have passed (`active` false) are left out of the full list but
 |---|---|---|
 | A price of $100 or more | Whole dollars | $642 |
 | A price under $100 | Cents | $29.99 |
-| A date | Month and day, plus the year if it is not this year (`utils/text_utils.spoken_month_day`) | January 15 |
+| A date | Month and day, plus the year if it is more than six months away, so "January 15" in December is the coming one (`utils/text_utils.spoken_month_day`) | January 15 |
 | A check's time | "this morning" for today's, "yesterday", otherwise the date | this morning |
 | A label | At most 60 characters, cut at a word, trailing punctuation dropped | Amazon Echo Dot (5th gen), Vibrant sounding speaker |
 
@@ -105,7 +105,7 @@ Every item, from the contract's three watches at 9:30 AM on December 4, when the
 ```
 Tracked prices, from this morning's check (3 items):
 - Amazon Echo Dot (5th gen), Vibrant sounding speaker | Amazon | $29.99, a new low this morning, down from $39.99 | lowest since tracking | at or below your $29.99 target
-- JFK → SFO, round trip, nonstop | flight | cheapest $279: Alaska, nonstop, leaving January 15 at 8:05 AM, back January 21 | lowest since tracking | at or below your $280 target | this morning's check failed, so this price is from December 3
+- JFK → SFO, round trip, nonstop | flight | cheapest $279: Alaska, nonstop, leaving January 15 at 8:05 AM, back January 21 | lowest since tracking | at or below your $280 target | this morning's check failed, so this price is from yesterday
 - Ace Hotel Brooklyn | hotel, January 15 to 17, 2 nights | $642 for the stay, $301 a night with taxes and fees, a new low this morning, down from $709 | lowest since tracking | $42 above your $600 target
 ```
 
@@ -173,7 +173,7 @@ The answers to doc 12 §3.12:
 | 3 | Argument schema | One optional string with a maximum length of 80 (§3.4). |
 | 4 | What leaves the house? | Nothing. The tool server calls `127.0.0.1:8785` on the same Mac. The tracker's own reads of Amazon and Google happen each morning whether or not anyone asks, and are covered by its design. |
 | 5 | Credentials | The tracker's API key, a file only the user can read (`~/Library/Application Support/PriceTracker/api.key`, mode 600), read once when the tool server starts. It is a file rather than a Keychain item because the tracker's own server reads it too, as the harness and llama-server keys are files (doc 10 §3.2). The key also allows adding and deleting items; the client here sends only the three reads in §3.1. Recorded in `DEVIATIONS.md`. |
-| 6 | Terms and rate limits | Not for the tool: it reads a service on the same Mac. A question costs one request (`/watches`), plus two for the updates section (`/health`, `/alerts`). |
+| 6 | Terms and rate limits | Not for the tool: it reads a service on the same Mac. A question costs three requests: `/watches` and `/health` together, then `/alerts` since the last check began, for this morning's new lows. The updates section sends the last two. |
 | 7 | Benchmark questions | None. The user declined benchmark questions for this tool (2026-12-05). The tests call it through `McpToolBox` with the contract replies. Recorded in `DEVIATIONS.md`. |
 | 8 | Failure sentences | "Price tracking error: the price tracker did not answer. Tell the user you could not check tracked prices right now." / "Price tracking error: the price tracker refused the key. Tell the user the price tracker needs setting up again." / "Price tracking error: nothing is being tracked yet. Tell the user to add items in the Price Tracker app on the laptop." |
 
@@ -181,8 +181,8 @@ The answers to doc 12 §3.12:
 
 | | Tokens |
 |---|---|
-| The tool's definition, added to the fixed prompt | about 210. Its name, description, and schema come to about 790 characters by the count doc 16 used, against `stock_quote`'s 1,039 (about 280 tokens). |
-| The updates tool's description | about 15 more, for the new section's line |
+| The tool's definition, added to the fixed prompt | about 210. Its name, description, and schema come to 805 characters by the count doc 16 used, against `stock_quote`'s 1,054 by the same count today (about 280 tokens). |
+| The updates tool's description | about 5 more: off by default, the section adds only its title to the "only when asked for" sentence and its name to `include` |
 | One result | about 60 for one item; about 50 per item for everything |
 
 ## 4. Packages and what they do for the business logic

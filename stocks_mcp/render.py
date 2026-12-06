@@ -8,9 +8,8 @@ from datetime import date, datetime
 from stocks_mcp.companies import Company, Fund
 from stocks_mcp.finnhub_client import Metrics, Quote
 from stocks_mcp.market_hours import NEW_YORK, as_of_phrase, market_in_session
-from utils.text_utils import spoken_month_day
+from utils.text_utils import spoken_month_day, spoken_price
 
-CENTS_BELOW_DOLLARS = 100.0  # "$11.37", not "$11" beside a 52-week low of "$11"; from $100 up, whole dollars
 # A 52-week range that misses the price by this factor belongs to another listing: Finnhub gives BRK.B the A shares' range, and Toyota's
 # US shares its Tokyo range in yen.
 RANGE_MISMATCH_FACTOR = 2.0
@@ -85,10 +84,6 @@ def return_lines(period_returns: tuple[tuple[str, float], ...], market_trading: 
         return []
     label = "Change through the last close" if market_trading else "Change"
     return [f"{label}: " + "; ".join(f"{period} {spoken_percent_change(percent)}" for period, percent in period_returns)]
-
-
-def spoken_price(dollars: float) -> str:
-    return f"${dollars:,.2f}" if dollars < CENTS_BELOW_DOLLARS else f"${dollars:,.0f}"
 
 
 def spoken_change(dollars: float, percent: float) -> str:

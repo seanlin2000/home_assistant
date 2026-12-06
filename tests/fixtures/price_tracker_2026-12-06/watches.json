@@ -1,0 +1,126 @@
+{
+  "watches": [
+    {
+      "id": 1,
+      "kind": "amazon",
+      "label": "Amazon Echo Dot (5th gen), Vibrant sounding speaker, Charcoal",
+      "keywords": [],
+      "spec": {
+        "asin": "B09B8V1LZ3"
+      },
+      "target_cents": 2999,
+      "active": true,
+      "alert_new_low": true,
+      "alert_below_target": true,
+      "created_at": "2026-12-02T07:00:00-05:00",
+      "checking": false,
+      "now": {
+        "checked_at": "2026-12-04T07:00:00-05:00",
+        "price_cents": 2999,
+        "failure": null,
+        "detail": {
+          "in_stock": true
+        }
+      },
+      "lowest": {
+        "checked_at": "2026-12-04T07:00:00-05:00",
+        "price_cents": 2999,
+        "failure": null,
+        "detail": {
+          "in_stock": true
+        }
+      },
+      "last_failure": null
+    },
+    {
+      "id": 2,
+      "kind": "flight",
+      "label": "JFK → SFO, round trip, nonstop",
+      "keywords": [
+        "SF trip",
+        "Christmas flight"
+      ],
+      "spec": {
+        "origin": "JFK",
+        "destination": "SFO",
+        "trip": "round_trip",
+        "leave_from": "2027-01-14",
+        "leave_to": "2027-01-15",
+        "return_from": "2027-01-21",
+        "return_to": "2027-01-22",
+        "nonstop": true,
+        "outbound_after": "08:00:00",
+        "outbound_before": null
+      },
+      "target_cents": 28000,
+      "active": true,
+      "alert_new_low": true,
+      "alert_below_target": true,
+      "created_at": "2026-12-02T07:00:00-05:00",
+      "checking": false,
+      "now": {
+        "checked_at": "2026-12-03T07:00:00-05:00",
+        "price_cents": 27900,
+        "failure": null,
+        "detail": {
+          "leave_date": "2027-01-15",
+          "return_date": "2027-01-21",
+          "airline": "Alaska",
+          "stops": 0,
+          "departs_at": "08:05",
+          "arrives_at": "11:50"
+        }
+      },
+      "lowest": {
+        "checked_at": "2026-12-03T07:00:00-05:00",
+        "price_cents": 27900,
+        "failure": null,
+        "detail": {
+          "leave_date": "2027-01-15",
+          "return_date": "2027-01-21",
+          "airline": "Alaska",
+          "stops": 0,
+          "departs_at": "08:05",
+          "arrives_at": "11:50"
+        }
+      },
+      "last_failure": "www.google.com answered 503"
+    },
+    {
+      "id": 3,
+      "kind": "hotel",
+      "label": "Ace Hotel Brooklyn",
+      "keywords": [],
+      "spec": {
+        "name": "Ace Hotel Brooklyn",
+        "check_in": "2027-01-15",
+        "check_out": "2027-01-17"
+      },
+      "target_cents": 60000,
+      "active": true,
+      "alert_new_low": true,
+      "alert_below_target": true,
+      "created_at": "2026-12-02T07:00:00-05:00",
+      "checking": false,
+      "now": {
+        "checked_at": "2026-12-04T07:00:00-05:00",
+        "price_cents": 64200,
+        "failure": null,
+        "detail": {
+          "nightly_cents": 30100,
+          "nights": 2
+        }
+      },
+      "lowest": {
+        "checked_at": "2026-12-04T07:00:00-05:00",
+        "price_cents": 64200,
+        "failure": null,
+        "detail": {
+          "nightly_cents": 30100,
+          "nights": 2
+        }
+      },
+      "last_failure": null
+    }
+  ]
+}

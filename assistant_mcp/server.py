@@ -18,6 +18,8 @@ from movies_mcp.register import register_movies_tools
 from movies_mcp.settings import MoviesSettings, movies_settings_from_environment
 from newsletters_mcp.register import register_newsletters_tools
 from newsletters_mcp.settings import NewslettersSettings, newsletters_settings_from_environment
+from price_tracking_mcp.register import register_price_tracking_tools, tracker_client_for
+from price_tracking_mcp.settings import PriceTrackingSettings, price_tracking_settings_from_environment
 from reddit_mcp.register import register_reddit_tools
 from reddit_mcp.settings import RedditSettings, reddit_settings_from_environment
 from restaurants_mcp.register import register_restaurants_tools
@@ -59,6 +61,7 @@ def build_server(
     newsletters: NewslettersSettings | None = None,
     subway: SubwaySettings | None = None,
     stocks: StocksSettings | None = None,
+    price_tracking: PriceTrackingSettings | None = None,
     updates: UpdatesSettings | None = None,
     tool_server: ToolServerSettings | None = None,
 ) -> MCPServer:
@@ -72,12 +75,12 @@ def build_server(
     server = MCPServer(
         "assistant-tools",
         instructions=(
-            "Web search through Brave's API, falling back to a local SearXNG instance, Wikipedia articles, exact calculator tools, the forecast for home, NBA and NFL statistics from ESPN, what is playing on Broadway, what movies are showing in Manhattan, what people on Reddit say, restaurants from the Michelin Guide, the user's own email newsletters, live New York City subway arrivals, and stock quotes from Finnhub. Prefer"
+            "Web search through Brave's API, falling back to a local SearXNG instance, Wikipedia articles, exact calculator tools, the forecast for home, NBA and NFL statistics from ESPN, what is playing on Broadway, what movies are showing in Manhattan, what people on Reddit say, restaurants from the Michelin Guide, the user's own email newsletters, live New York City subway arrivals, stock quotes from Finnhub, and the prices the user tracks. Prefer"
             " search_and_read for questions about the world and wikipedia_lookup for settled facts, lists, and records; use the calculator tools for any arithmetic,"
             " weather_forecast for the weather, and game_scores, box_score, team_roster, roster_stats, player_stats, player_matchup, player_rankings, and team_rankings for NBA and NFL scores, rosters, and statistics,"
             " broadway_shows for what is playing on Broadway and Off-Broadway, popular_movies, movies_showing and movie_details for the good movies playing widely, what movies are showing in Manhattan theaters, and what one is about,"
             " reddit_search when the user asks what people on Reddit or a subreddit say, restaurant_recommendations and restaurant_details for Michelin Guide restaurants,"
-            " newsletters_list, newsletter_summarize and newsletter_read for the user's newsletters, subway_arrivals for New York City subway times at a station, stock_quote for a stock's price and performance or how the market is doing,"
+            " newsletters_list, newsletter_summarize and newsletter_read for the user's newsletters, subway_arrivals for New York City subway times at a station, stock_quote for a stock's price and performance or how the market is doing, price_tracking for prices the user tracks,"
             " and updates when the user asks for their updates."
         ),
     )
@@ -94,7 +97,10 @@ def build_server(
     register_newsletters_tools(server, newsletters)
     register_subway_tools(server, subway or SubwaySettings())
     register_stock_tools(server, stocks or StocksSettings())  # not offered without the Finnhub key in the Keychain
-    update_sources = UpdateSources(newsletters, sports or SportsSettings(cache_dir=None), movies or MoviesSettings(), broadway or BroadwaySettings())
+    price_tracking = price_tracking or price_tracking_settings_from_environment()
+    register_price_tracking_tools(server, price_tracking)  # not offered without the tracker's key file
+    price_tracker = tracker_client_for(price_tracking)  # None without the key file, which leaves the Prices section out
+    update_sources = UpdateSources(newsletters, sports or SportsSettings(cache_dir=None), movies or MoviesSettings(), broadway or BroadwaySettings(), price_tracker=price_tracker)
     register_updates_tools(server, updates or UpdatesSettings(), update_sources)  # the same sources as each family's own tools
     register_operations_routes(server, allowed_host_list(tool_server or ToolServerSettings()))
     if fixture_pages:

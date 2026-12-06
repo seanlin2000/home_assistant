@@ -81,6 +81,7 @@ RULES: tuple[Rule, ...] = (
             "restaurants_mcp/",
             "subway_mcp/",
             "stocks_mcp/",
+            "price_tracking_mcp/",
             "updates_mcp/",
             "newsletters_mcp/",
             "assistant_core/",
