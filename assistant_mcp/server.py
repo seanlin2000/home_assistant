@@ -18,7 +18,7 @@ from movies_mcp.register import register_movies_tools
 from movies_mcp.settings import MoviesSettings, movies_settings_from_environment
 from newsletters_mcp.register import register_newsletters_tools
 from newsletters_mcp.settings import NewslettersSettings, newsletters_settings_from_environment
-from price_tracking_mcp.register import register_price_tracking_tools
+from price_tracking_mcp.register import register_price_tracking_tools, tracker_client_for
 from price_tracking_mcp.settings import PriceTrackingSettings, price_tracking_settings_from_environment
 from reddit_mcp.register import register_reddit_tools
 from reddit_mcp.settings import RedditSettings, reddit_settings_from_environment
@@ -97,8 +97,10 @@ def build_server(
     register_newsletters_tools(server, newsletters)
     register_subway_tools(server, subway or SubwaySettings())
     register_stock_tools(server, stocks or StocksSettings())  # not offered without the Finnhub key in the Keychain
-    register_price_tracking_tools(server, price_tracking or price_tracking_settings_from_environment())  # not offered without the tracker's key file
-    update_sources = UpdateSources(newsletters, sports or SportsSettings(cache_dir=None), movies or MoviesSettings(), broadway or BroadwaySettings())
+    price_tracking = price_tracking or price_tracking_settings_from_environment()
+    register_price_tracking_tools(server, price_tracking)  # not offered without the tracker's key file
+    price_tracker = tracker_client_for(price_tracking)  # None without the key file, which leaves the Prices section out
+    update_sources = UpdateSources(newsletters, sports or SportsSettings(cache_dir=None), movies or MoviesSettings(), broadway or BroadwaySettings(), price_tracker=price_tracker)
     register_updates_tools(server, updates or UpdatesSettings(), update_sources)  # the same sources as each family's own tools
     register_operations_routes(server, allowed_host_list(tool_server or ToolServerSettings()))
     if fixture_pages:

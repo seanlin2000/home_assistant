@@ -182,7 +182,7 @@ The answers to doc 12 §3.12:
 | | Tokens |
 |---|---|
 | The tool's definition, added to the fixed prompt | about 210. Its name, description, and schema come to 805 characters by the count doc 16 used, against `stock_quote`'s 1,054 by the same count today (about 280 tokens). |
-| The updates tool's description | about 15 more, for the new section's line |
+| The updates tool's description | about 5 more: off by default, the section adds only its title to the "only when asked for" sentence and its name to `include` |
 | One result | about 60 for one item; about 50 per item for everything |
 
 ## 4. Packages and what they do for the business logic

@@ -1,9 +1,10 @@
-"""Each updates section's text, read from the same sources as the tool family it belongs to: the pulled newsletters, ESPN, and the nightly movie
-and Broadway snapshots. A section that cannot be read becomes one line saying so, and the other sections still answer."""
+"""Each updates section's text, read from the same sources as the tool family it belongs to: the pulled newsletters, the price tracker's API, ESPN,
+and the nightly movie and Broadway snapshots. A section that cannot be read becomes one line saying so, and the other sections still answer."""
 
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -18,6 +19,8 @@ from movies_mcp.render import genre_parts, opening_parts, revival_parts, score_p
 from movies_mcp.settings import MoviesSettings
 from newsletters_mcp.answers import NewsletterAnswers
 from newsletters_mcp.settings import NewslettersSettings
+from price_tracking_mcp.register import morning_alerts_text
+from price_tracking_mcp.tracker_client import TrackerClient, TrackerUnavailable
 from sports_mcp.answers import TeamUpdate, team_update
 from sports_mcp.cache import SportsCache
 from sports_mcp.espn_client import EspnSession, EspnUnavailable
@@ -31,13 +34,14 @@ from utils.snapshot_utils import SnapshotMissing, answered_from_snapshot
 from utils.text_utils import spoken_month_day
 
 FOLLOWED_LEAGUE = League.NBA
-SECTION_FAILURES = (EspnUnavailable, SportsRequestError, SnapshotMissing, OSError)
+SECTION_FAILURES = (EspnUnavailable, SportsRequestError, SnapshotMissing, TrackerUnavailable, OSError)
 UNAVAILABLE_MESSAGE = "{title}: could not be read right now. Tell the user this part is unavailable."
 _LOGGER = logging.getLogger(__name__)
 
 
 class UpdateSources:
-    """The settings of every tool family the updates come from, with ESPN read through the sports tools' own cache and recordings."""
+    """The settings of every tool family the updates come from, with ESPN read through the sports tools' own cache and recordings, and the price
+    tracker's client, None when the tracker is not installed on this Mac."""
 
     def __init__(
         self,
@@ -46,6 +50,8 @@ class UpdateSources:
         movies: MoviesSettings,
         broadway: BroadwaySettings,
         espn_transport: httpx.AsyncBaseTransport | None = None,
+        price_tracker: TrackerClient | None = None,
+        clock: Callable[[], datetime] = partial(datetime.now, UTC),
     ) -> None:
         self.newsletter_answers = NewsletterAnswers(newsletters)
         self.sports = sports
@@ -53,6 +59,11 @@ class UpdateSources:
         self.espn_transport = espn_transport or (FixtureTransport(Path(sports.fixtures_dir)) if sports.fixtures_dir else None)
         self.movies = movies
         self.broadway = broadway
+        self.price_tracker = price_tracker
+        self.clock = clock
+
+    def unavailable_sections(self) -> list[UpdateSection]:
+        return [] if self.price_tracker else ["prices"]
 
     def espn_session(self) -> EspnSession:
         return EspnSession(self.sports, self.sports_cache, sports_today(self.sports), self.espn_transport)
@@ -71,6 +82,10 @@ async def section_blocks(section: UpdateSection, sources: UpdateSources) -> list
 
 async def newsletters_blocks(sources: UpdateSources) -> list[str]:
     return [sources.newsletter_answers.headlines("today")]
+
+
+async def prices_blocks(sources: UpdateSources) -> list[str]:
+    return [await morning_alerts_text(sources.price_tracker, sources.clock())]
 
 
 async def team_blocks(sources: UpdateSources) -> list[str]:
@@ -167,6 +182,7 @@ def show_line(show: Show, when: str) -> str:
 
 BLOCKS_BY_SECTION: dict[UpdateSection, SectionBlocks] = {
     "newsletters": newsletters_blocks,
+    "prices": prices_blocks,
     "warriors": team_blocks,
     "new_movies": new_movies_blocks,
     "anime": anime_blocks,

@@ -21,12 +21,14 @@ BLOCK_SEPARATOR = "\n\n"
 
 
 def register_updates_tools(server: MCPServer, settings: UpdatesSettings, sources: UpdateSources) -> None:
-    @server.tool(name=UPDATES_TOOL_NAME, description=tool_description(settings.default_off))
+    unavailable = sources.unavailable_sections()
+
+    @server.tool(name=UPDATES_TOOL_NAME, description=tool_description(settings.default_off, unavailable))
     async def updates(
         skip: Annotated[list[UpdateSection] | None, Field(description="sections the user said to leave out")] = None,
-        include: Annotated[list[UpdateSection] | None, Field(description=include_description(settings.default_off))] = None,
+        include: Annotated[list[UpdateSection] | None, Field(description=include_description(settings.default_off, unavailable))] = None,
     ) -> str:
-        sections = shown_sections(skip or [], include or [], settings.default_off)
+        sections = [section for section in shown_sections(skip or [], include or [], settings.default_off) if section not in unavailable]
         return clipped(await updates_text(sections, sources), settings.max_words)
 
 

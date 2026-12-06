@@ -1,5 +1,6 @@
 """price_tracking (design doc v2/18): finding the item the user means by keyword and then by name, the spoken prices and days, what the tool says when
-the tracker is down or refuses the key, and that it is offered only once the tracker's key file exists.
+the tracker is down or refuses the key, and that it is offered only once the tracker's key file exists; and the updates tool's Prices section, off by
+default and left out entirely without the tracker.
 
 tests/fixtures/price_tracker_2026-12-06/ holds the tracker's own saved replies (price_tracker contract/, at #11), from its contract test: three items
 added on December 2, checked on the mornings of December 3 and 4, the flight's December 4 check failed, and the API read at 9:00 AM on December 4.
@@ -16,7 +17,10 @@ from mcp.server.mcpserver import MCPServer
 
 from assistant_core.agent_loop import filler_for
 from assistant_core.models import AgentPolicy, ToolCall
-from assistant_core.tools import McpToolBox
+from assistant_core.tools import McpToolBox, find_tool_spec
+from broadway_mcp.settings import BroadwaySettings
+from movies_mcp.settings import MoviesSettings
+from newsletters_mcp.settings import newsletters_settings_from_environment
 from price_tracking_mcp.matching import find_items, words_of
 from price_tracking_mcp.register import (
     KEY_REFUSED_MESSAGE,
@@ -25,9 +29,13 @@ from price_tracking_mcp.register import (
     PRICE_TRACKING_TOOL_NAME,
     register_price_tracking_tools,
 )
-from price_tracking_mcp.render import cents, date_range, spoken_label
+from price_tracking_mcp.render import alert_news, cents, date_range, spoken_label
 from price_tracking_mcp.settings import PriceTrackingSettings, price_tracking_settings_from_environment
-from price_tracking_mcp.tracker_client import TrackerClient, tracked_item
+from price_tracking_mcp.tracker_client import PriceAlert, TrackerClient, tracked_item
+from sports_mcp.settings import SportsSettings
+from updates_mcp.blocks import UNAVAILABLE_MESSAGE, UpdateSources
+from updates_mcp.register import UPDATES_TOOL_NAME, register_updates_tools
+from updates_mcp.settings import UpdatesSettings
 
 SAVED = Path("tests/fixtures/price_tracker_2026-12-06")
 MORNING_OF_DECEMBER_4 = datetime(2026, 12, 4, 14, 30, tzinfo=UTC)  # 9:30 AM in New York
@@ -228,3 +236,81 @@ def test_settings_come_from_price_tracking_environment_variables(monkeypatch: py
 def test_the_filler_line_names_the_tracker_rather_than_the_web() -> None:
     policy = AgentPolicy()
     assert filler_for(PRICE_TRACKING_TOOL_NAME, policy) in policy.prices_filler_phrases
+
+
+PRICES_SECTION = """Prices, from this morning's check:
+- Ace Hotel Brooklyn: a new low of $642 for the stay, down from $709
+- Amazon Echo Dot (5th gen), Vibrant sounding speaker: a new low of $29.99, down from $39.99; at or below your $29.99 target"""
+EVERY_OTHER_SECTION = ["newsletters", "warriors", "new_movies", "anime", "broadway_previews", "broadway_closings"]
+
+
+def update_sources(tracker: FakeTracker | None) -> UpdateSources:
+    return UpdateSources(
+        newsletters_settings_from_environment(),
+        SportsSettings(cache_dir=None),
+        MoviesSettings(),
+        BroadwaySettings(),
+        price_tracker=tracker.client() if tracker else None,
+        clock=lambda: MORNING_OF_DECEMBER_4,
+    )
+
+
+async def ask_updates(tracker: FakeTracker | None, **arguments: Any) -> str:
+    server = MCPServer("updates-test")
+    register_updates_tools(server, UpdatesSettings(), update_sources(tracker))
+    async with McpToolBox(server) as toolbox:
+        return await toolbox.call(ToolCall(id="1", name=UPDATES_TOOL_NAME, arguments=arguments))
+
+
+async def updates_description(tracker: FakeTracker | None) -> str:
+    server = MCPServer("updates-test")
+    register_updates_tools(server, UpdatesSettings(), update_sources(tracker))
+    async with McpToolBox(server) as toolbox:
+        spec = find_tool_spec(await toolbox.list_tools(), UPDATES_TOOL_NAME)
+    assert spec is not None
+    return f"{spec.description} {spec.input_schema['properties']['include']['description']}"  # the schema's list of names keeps every section
+
+
+async def test_the_prices_section_gives_each_items_news_from_this_mornings_check() -> None:
+    assert await ask_updates(FakeTracker(), skip=EVERY_OTHER_SECTION, include=["prices"]) == PRICES_SECTION
+
+
+async def test_the_prices_section_is_off_unless_asked_for() -> None:
+    tracker = FakeTracker()
+    description = await updates_description(tracker)
+
+    assert "Prices and Broadway closings only when asked for." in description and "(broadway_closings, prices)" in description
+    assert await ask_updates(tracker, skip=EVERY_OTHER_SECTION) == "Every section was skipped; tell the user there is nothing to report."
+    assert tracker.requests == []
+
+
+async def test_without_the_tracker_the_prices_section_is_never_mentioned_or_given() -> None:
+    assert "rice" not in await updates_description(None)
+    assert await ask_updates(None, skip=EVERY_OTHER_SECTION, include=["prices"]) == "Every section was skipped; tell the user there is nothing to report."
+
+
+async def test_a_morning_with_no_alerts_and_a_tracker_with_no_check_yet_say_so() -> None:
+    quiet, new = FakeTracker(), FakeTracker()
+    quiet.replies["/alerts"] = {"alerts": []}
+    new.replies["/health"]["last_run"] = None
+
+    assert await ask_updates(quiet, skip=EVERY_OTHER_SECTION, include=["prices"]) == "Prices: no new lows and no targets reached in this morning's check."
+    assert await ask_updates(new, skip=EVERY_OTHER_SECTION, include=["prices"]) == "Prices: the price tracker has not finished a daily check yet."
+
+
+async def test_a_tracker_that_fails_leaves_one_line_and_the_other_sections_answer() -> None:
+    tracker = FakeTracker()
+    tracker.status = 500
+
+    reply = await ask_updates(tracker, skip=["warriors", "new_movies", "anime", "broadway_previews"], include=["prices"])
+
+    newsletters, prices = reply.split("\n\n")
+    assert prices == UNAVAILABLE_MESSAGE.format(title="Prices")
+    assert "newsletters" in newsletters.lower()
+
+
+def test_reaching_the_target_without_a_new_low_gives_the_price() -> None:
+    alert = PriceAlert(
+        watch_id=1, kind="flight", label="JFK → SFO", target_cents=28000, created_at=MORNING_OF_DECEMBER_4, price_cents=27500, previous_low_cents=27000, new_low=False, below_target=True
+    )
+    assert alert_news(alert) == "at or below your $280 target at $275"
