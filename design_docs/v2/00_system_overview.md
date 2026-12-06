@@ -8,12 +8,12 @@ v1 built a voice assistant whose text-in, text-out path works end to end: a spok
 
 1. **Memory.** When a conversation ends, the assistant saves a short summary of it as its own note, and later questions draw on the notes that match. Today it sees only a few minutes of Home Assistant's chat history. You read, edit, and delete the notes yourself in Obsidian.
 2. **Several tools per question.** "Is it warmer in Lisbon than here tomorrow, and by how much?" needs a forecast for two places and a subtraction. The loop plans for that and keeps the context small enough for a small model.
-3. **More tools.** Weather for any place, NBA and NFL statistics, Reddit threads, live subway arrivals (doc 15), and stock quotes (doc 16) now; Gmail newsletters, a shared calendar, X posts, and bank statements after the new Mac (doc 14).
+3. **More tools.** Weather for any place, NBA and NFL statistics, Reddit threads, live subway arrivals (doc 15), stock quotes (doc 16), and tracked prices (doc 18) now; Gmail newsletters, a shared calendar, X posts, and bank statements after the new Mac (doc 14).
 4. **Speed and control.** llama.cpp's `llama-server` replaces Ollama, so the harness controls prompt caching, context size, and every serving setting directly.
 
 Security outranks all four. Every new capability is designed around one assumption: a web page, email, or post will sometimes talk the model into something, so code, not the model, decides what reaches memory and what leaves the house (doc 12).
 
-v2 holds only the docs that change or are new. Voice, Home Assistant, music, and the development environment are unchanged; their v1 docs still apply.
+v2 holds only the docs that change or are new. Voice, Home Assistant, and the development environment are unchanged; their v1 docs still apply. Music is rewritten in doc 07 for the Sonos that arrived on 2026-12-03.
 
 ## 2. Diagram
 
@@ -102,7 +102,7 @@ v2 holds only the docs that change or are new. Voice, Home Assistant, music, and
 | 04 Agent harness | [04_agent_harness.md](04_agent_harness.md) | v1/04 | A Mac service; several tools per question; a context budget per model |
 | 05 Voice pipeline | | v1/05 still applies | Unchanged |
 | 06 Home Assistant core | | v1/06 still applies | Unchanged, apart from the thin client (doc 04) |
-| 07 Music | | v1/07 still applies | Unchanged |
+| 07 Music | [07_music.md](07_music.md) | v1/07 | Music Assistant plays Spotify on the Sonos with no Home Assistant Spotify integration; shortcuts and a speech word list made in the dashboard's Music tab; ducking while Jarvis listens and speaks |
 | 08 Hardware and deployment | [08_hardware_and_deployment.md](08_hardware_and_deployment.md) | v1/08 | Who can reach which port; the memory budget; moving to the new Mac |
 | 09 Dev environment | | v1/09 still applies | Unchanged; new packages are listed in each doc |
 | 10 Operations | [10_operations.md](10_operations.md) | v1/10 | llama-server and the harness as services; what a deploy restarts; new health checks; backing up the notes |
@@ -111,6 +111,7 @@ v2 holds only the docs that change or are new. Voice, Home Assistant, music, and
 | 14 Personal-data tools | [14_personal_data_tools.md](14_personal_data_tools.md) | new | Newsletters first; later Gmail, calendar, X, Reddit, and bank statements |
 | 15 Subway arrivals | [15_subway_arrivals.md](15_subway_arrivals.md) | new | Next trains and alerts at any New York City subway station, from MTA's live feeds |
 | 16 Stock quotes | [16_stock_quotes.md](16_stock_quotes.md) | new | A stock's price, P/E, and recent returns, and the market through three index funds, from Finnhub |
+| 18 Price tracking | [18_price_tracking.md](18_price_tracking.md) | new | Tracked Amazon, flight, and hotel prices, read from the price tracker's API on the same Mac, and the Prices section of the updates |
 
 ## 5. Subsystems and their tech stacks
 
@@ -122,7 +123,7 @@ v2 holds only the docs that change or are new. Voice, Home Assistant, music, and
 | Agent harness | 04 | `assistant_core` plus a new service on the Mac; thin Home Assistant component | Yes |
 | Voice pipeline | v1/05 | Voice PE puck, Wyoming, Whisper on MLX, Kokoro | Config |
 | Home Assistant | v1/06 | Home Assistant OS in a UTM VM | Config |
-| Music | v1/07 | Spotify, Music Assistant, Sonos | Config |
+| Music | 07 | Spotify, Music Assistant, Sonos, the dashboard's Music tab | Yes |
 | Hardware | 08 | Mac mini or Mac Studio, launchd, Docker Desktop, UTM | Config |
 | Operations | 10 | `scripts/services.sh`, `ops/` | Yes |
 | Memory | 11 | Markdown notes viewed in Obsidian, SQLite full-text index | Yes |
@@ -163,6 +164,8 @@ v1's boundary still holds: audio, transcripts, the model, and inference stay on 
 | Search queries | As in v1, plus a guard: no query or URL may carry a private detail from memory that you did not say yourself in that exchange (doc 12). |
 | Subway stations | MTA sees the Studio fetch its whole feeds, never which station you asked about: stations are matched on the Mac (doc 15). |
 | Stock quotes | Finnhub sees which companies and tickers are asked about, under the assistant's own key (doc 16). |
+| Tracked prices | Amazon and Google see the Studio read each tracked product page, flight search, and hotel search once a morning, as a Chrome browser from the home's address. Questions to Jarvis about them never leave the Mac (doc 18). |
+| Music | Spotify sees what you search for and play, through Music Assistant; the browser loads cover art from Spotify's image servers; Apple sees podcast searches (doc 07). |
 | Gmail, calendar, X, bank | After the new Mac, each under its own least-privilege access (doc 14). |
 
 ## 9. Milestones

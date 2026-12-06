@@ -53,6 +53,7 @@ Start with `00_system_overview.md`: `v1/` for the assistant as built, `v2/` for 
 | `05_voice_pipeline.md` | Wake word, microphone, speech to text, text to speech |
 | `06_home_assistant_core.md` | The orchestrator everything plugs into |
 | `07_music_spotify.md` | Voice-controlled Spotify playback |
+| `07_music.md` | Music by voice on the Sonos through Music Assistant and Spotify, shortcuts and speech names from the dashboard's Music tab, ducking (v2) |
 | `08_hardware_and_deployment.md` | The always-on Mac and where each service runs |
 | `09_dev_environment.md` | Virtual environment, pinned dependencies, how to run things |
 | `10_operations.md` | Running, updating, watching, and debugging the headless Mac mini from the laptop (v1 only; added after the design was frozen) |
@@ -63,3 +64,4 @@ Start with `00_system_overview.md`: `v1/` for the assistant as built, `v2/` for 
 | `15_subway_arrivals.md` | Live New York City subway arrivals and alerts at a station, from MTA's feeds (v2) |
 | `16_stock_quotes.md` | A stock's price, P/E, and recent returns, and the market through SPY, QQQ, and DIA, from Finnhub (v2) |
 | `17_custom_wake_word.md` | Training, testing, and flashing the "Hey Rotom" wake word so it matches the stock "Hey Jarvis" (v2) |
+| `18_price_tracking.md` | Tracked Amazon, flight, and hotel prices, read from the separate price tracker's API, and the updates tool's Prices section (v2) |

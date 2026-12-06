@@ -9,36 +9,38 @@ Nothing on the Studio changes.
 """
 
 import argparse
-import difflib
 import json
-import os
-import subprocess
 import sys
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
 import httpx
-from dotenv import load_dotenv
 
 from dashboard.pronunciation_views import DictionaryView
 from dashboard.settings import DASHBOARD_PORT
 from pr_references.references import Reference, TextAnchor
+from utils.live_pull_utils import (
+    STUDIO_HOST_VARIABLE,
+    PullRefused,
+    PullRequestDraft,
+    confirmed,
+    dashboard_url,
+    fetch_main,
+    file_diff,
+    line_reference,
+    open_pull_request,
+    studio_host_or_exit,
+    studio_json,
+    studio_reader,
+    text_on_main,
+)
 from utils.pronunciation_utils import PronunciationDictionary, matching_key, versioned_json
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-STUDIO_HOST_VARIABLE = "STUDIO_HOST"
-REQUEST_TIMEOUT_SECONDS = 10.0
 LIVE_SOURCES = frozenset({"live", "history"})  # the copies only the Studio has; "git" and "empty" mean the voice reads git's own copy
 VERSIONED_FOLDER = Path("config") / "pronunciations"
 REVISION_LINE_TEXT = "revision"
-BASE = "origin/main"
-
-
-class PullRefused(Exception):
-    pass
 
 
 class Skip(NamedTuple):
@@ -75,10 +77,7 @@ class DictionaryPull:
 
 def main() -> None:
     arguments = parse_args()
-    load_dotenv(PROJECT_DIR / ".env")
-    studio_host = arguments.studio or os.environ.get(STUDIO_HOST_VARIABLE)
-    if not studio_host:
-        sys.exit(f"pronunciations: name the Studio with --studio, such as --studio 192.168.1.162, or set {STUDIO_HOST_VARIABLE} in .env")
+    studio_host = studio_host_or_exit("pronunciations", arguments.studio)
     try:
         pull(studio_host, arguments.yes)
     except PullRefused as refusal:
@@ -95,36 +94,29 @@ def parse_args() -> argparse.Namespace:
 
 
 def pull(studio_host: str, assume_yes: bool) -> None:
-    git_in(PROJECT_DIR, "fetch", "--quiet", "origin")
+    fetch_main()
     pulls = [decision for decision in map(decision_against_main, studio_dictionaries(studio_host)) if isinstance(decision, DictionaryPull)]
     if not pulls:
         print("Git already has every live dictionary; nothing to pull.")
         return
     print(diff_of(pulls))
-    if not assume_yes and input("Open a pull request with these changes? [y/N] ").strip().lower() != "y":
+    if not confirmed(assume_yes):
         print("Nothing written.")
         return
-    print(f"Opened {open_pull_request(pulls, studio_host)}")
+    print(f"Opened {open_pull_request(pull_request_draft(pulls, studio_host))}")
 
 
 def studio_dictionaries(studio_host: str) -> list[DictionaryView]:
-    base = f"http://{studio_host}:{DASHBOARD_PORT}"
     try:
-        with httpx.Client(base_url=base, timeout=REQUEST_TIMEOUT_SECONDS) as client:
+        with studio_reader(studio_host) as client:
             return dictionaries_from(client)
     except httpx.HTTPError as error:
-        raise PullRefused(f"the Studio's dashboard did not answer at {base}: {type(error).__name__}: {error}") from error
+        raise PullRefused(f"the Studio's dashboard did not answer at {dashboard_url(studio_host)}: {type(error).__name__}: {error}") from error
 
 
 def dictionaries_from(client: httpx.Client) -> list[DictionaryView]:
     keys = studio_json(client, "/api/pronunciations")
     return [DictionaryView.model_validate(studio_json(client, f"/api/pronunciations/{key['model']}/{key['voice']}")) for key in keys]
-
-
-def studio_json(client: httpx.Client, path: str) -> list | dict:
-    response = client.get(path)
-    response.raise_for_status()
-    return response.json()
 
 
 def decision_against_main(view: DictionaryView) -> DictionaryPull | Skip:
@@ -135,8 +127,8 @@ def decision_against_main(view: DictionaryView) -> DictionaryPull | Skip:
 
 
 def dictionary_on_main(model: str, voice: str) -> PronunciationDictionary | None:
-    shown = subprocess.run(["git", "-C", str(PROJECT_DIR), "show", f"origin/main:{VERSIONED_FOLDER / model / voice}.json"], capture_output=True, text=True)
-    return PronunciationDictionary.model_validate(json.loads(shown.stdout)) if shown.returncode == 0 else None
+    text = text_on_main(VERSIONED_FOLDER / model / f"{voice}.json")
+    return PronunciationDictionary.model_validate(json.loads(text)) if text is not None else None
 
 
 def pull_decision(view: DictionaryView, in_git: PronunciationDictionary | None) -> DictionaryPull | Skip:
@@ -160,54 +152,17 @@ def entry_pairs(dictionary: PronunciationDictionary) -> set[tuple[str, str]]:
 
 
 def diff_of(pulls: list[DictionaryPull]) -> str:
-    return "".join(file_diff(pull) for pull in pulls)
+    return "".join(file_diff(pull.path, versioned_json(pull.in_git) if pull.in_git else None, versioned_json(pull.live)) for pull in pulls)
 
 
-def file_diff(pull: DictionaryPull) -> str:
-    before = versioned_json(pull.in_git).splitlines(keepends=True) if pull.in_git else []
-    return "".join(difflib.unified_diff(before, versioned_json(pull.live).splitlines(keepends=True), f"a/{pull.path}", f"b/{pull.path}"))
-
-
-def open_pull_request(pulls: list[DictionaryPull], studio_host: str) -> str:
-    branch = f"pronunciations-{datetime.now():%Y%m%d-%H%M%S}"
-    worktree = worktrees_dir() / branch
-    git_in(PROJECT_DIR, "worktree", "add", "--quiet", "-b", branch, str(worktree), BASE)
-    try:
-        url = commit_and_publish(pulls, studio_host, worktree, branch)
-    except subprocess.CalledProcessError as error:
-        raise PullRefused(f"{' '.join(error.cmd[:4])} failed (above); the change is left in {worktree} on branch {branch} to fix or delete") from error
-    git_in(PROJECT_DIR, "worktree", "remove", str(worktree))
-    return url
-
-
-def commit_and_publish(pulls: list[DictionaryPull], studio_host: str, worktree: Path, branch: str) -> str:
-    subprocess.run([str(worktree / "scripts" / "dev_setup.sh")], cwd=worktree, check=True)
-    for each in pulls:
-        (worktree / each.path).parent.mkdir(parents=True, exist_ok=True)
-        (worktree / each.path).write_text(versioned_json(each.live))
-    git_in(worktree, "add", *(str(each.path) for each in pulls))
-    subprocess.run(["git", "-C", str(worktree), "commit", "--quiet", "-m", commit_message(pulls)], check=True)
-    return publish(worktree, branch, pull_request_body(pulls, studio_host, worktree), pull_request_title(pulls))
-
-
-def publish(worktree: Path, branch: str, body: str, title: str) -> str:
-    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as body_file:
-        body_file.write(body)
-    for check in ("check", "lint"):
-        subprocess.run(["uv", "run", "pr-refs", check, body_file.name], cwd=worktree, check=True)
-    git_in(worktree, "push", "--quiet", "-u", "origin", branch)
-    created = subprocess.run(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", title, "--body-file", body_file.name], cwd=worktree, check=True, capture_output=True, text=True)
-    return created.stdout.strip()
-
-
-def worktrees_dir() -> Path:
-    """Beside the main checkout, wherever this command runs from: ~/code/home_assistant-worktrees for ~/code/home_assistant."""
-    main_checkout = Path(git_in(PROJECT_DIR, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
-    return main_checkout.parent / f"{main_checkout.name}-worktrees"
-
-
-def git_in(directory: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True, text=True).stdout.strip()
+def pull_request_draft(pulls: list[DictionaryPull], studio_host: str) -> PullRequestDraft:
+    return PullRequestDraft(
+        branch_prefix="pronunciations",
+        files={pull.path: versioned_json(pull.live) for pull in pulls},
+        title=pull_request_title(pulls),
+        commit_message=commit_message(pulls),
+        body=lambda worktree: pull_request_body(pulls, studio_host, worktree),
+    )
 
 
 def pull_request_title(pulls: list[DictionaryPull]) -> str:
@@ -261,11 +216,6 @@ def word_reference(path: Path, written: str, lines: list[str]) -> str:
     entry_start = f'"written": {json.dumps(written, ensure_ascii=False)}'
     line_number = next(number for number, line in enumerate(lines, start=1) if entry_start in line)
     return Reference(TextAnchor(path, written), line_number, line_number).render()
-
-
-def line_reference(path: Path, text: str, lines: list[str]) -> str:
-    line_number = next(number for number, line in enumerate(lines, start=1) if text in line)
-    return Reference(TextAnchor(path, text), line_number, line_number).render()
 
 
 def read_lines(path: Path) -> list[str]:

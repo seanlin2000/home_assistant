@@ -105,6 +105,12 @@ v1's loop allows several tool rounds but the router picks only one route, and in
 
 The harness also records whether every planned tool was called, which is what the benchmark's `missing_required_tool` gate checks (doc 01).
 
+**Calculator calls are exempt (prompt 3.6, 2026-12-03).** A calculator call takes milliseconds and returns one short line, and a question such as "3.5 ounces of gold plus 8 percent tax, in euros" needs several dependent steps after its search. So the calculator stays outside every budget:
+
+- **The prompt.** Rule 2 reads "at most four, excluding calculator calls".
+- **The round cap.** A round whose calls all go to calculator tools does not count toward the cap, and a planned calculation adds no round to it. Calculator-only rounds have their own ceiling of eight (`CALCULATOR_ROUND_CEILING`), which only stops a model that keeps calculating in a loop. A round that mixes the calculator with another tool counts as usual.
+- **The word limit.** Calculator calls add nothing to it, since a chain of them ends in one number, and no word-limit note follows a calculator-only round.
+
 **Result, 2026-10-08** (run `m5_run1`, question set 2.2): M5's exit criterion is met. The changes as built differ from the list above in three places, recorded in `DEVIATIONS.md`: the router plans tool families rather than tool names, a ruled question with a second request also asks the model, and the round cap never drops below the configured four.
 
 | Criterion | Measured |
@@ -219,10 +225,11 @@ A match is answered with the silence marker and no model call. The exchange log 
 
 | Phrases | Rule |
 |---|---|
-| stop talking, be quiet, we're done, we are done, that's all, that's all for now | starts the transcript |
+| stop talking, be quiet, we're done, we are done, that's all, that's all for now, that's enough | starts the transcript |
 | stop, quiet, cancel | the whole first sentence |
 
 How the list and the rules were chosen:
+- **"That's enough" was added on 2026-12-03** at the user's request. Like "that's all", it also silences a sentence that goes on with a new request ("That's enough about that, what's the weather?"), and the user then asks again. **"That's good" was considered and left out:** people often say it just before a follow-up ("That's good, and tomorrow?").
 - **"Never mind" is left out** because people also use it to change the subject ("Never mind, what time is it?"). Home Assistant's built-in `HassNevermind` takes it before the agent hears it anyway.
 - **The harness decides, not the model.** Rewriting the question into "the user said nothing to you" would still cost a model call, and the model might answer anyway.
 - **A wrong match costs only a silence,** and the user asks again. Answering the room is the failure this section exists to prevent.

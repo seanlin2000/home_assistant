@@ -63,6 +63,8 @@ A deploy restarts only the parts whose files changed. A restart of llama-server 
 | `newsletters` | `.venv/bin/newsletters-pull`: copies the Gmail newsletters label to dated markdown files (doc 14 §3.2) | Every 3,600 seconds (`StartInterval`) | `newsletters.log` |
 | `ollama` | Removed: `services.sh install` unloads it and deletes its plist | Never | |
 
+Two more agents run beside these but belong to the `price_tracker` repository: `com.price-tracker.api` and `com.price-tracker.check`, written by its `scripts/install_studio.sh` (doc 18 §3.1). `services.sh` neither writes nor restarts them, `deploy.sh` does not deploy them, and their logs are in `~/Library/Logs/PriceTracker/`.
+
 **Start order.** launchd starts agents in no particular order, so each one tolerates the others being missing:
 - **The harness waits for llama-server.** When the harness starts, it waits for llama-server's `/health` to report the model loaded, then warms both slots (doc 04 §3.6). Each warm-up request sends a slot its stable prompt once, so the cache holds it.
 - **The harness notices when llama-server comes back.** It asks llama-server's `/health` once a minute, on the same timer that ends quiet conversations (doc 04 §3.5). If llama-server was unreachable and is back, the harness warms both slots again. A restart of llama-server alone, by the health check or by hand, therefore never leaves the first question to read the stable prompt.
@@ -101,6 +103,7 @@ What changes is the list that maps each changed folder to what must restart, the
 | `uv.lock`, `pyproject.toml` | Syncs the environment and restarts every Python service, the harness included | As in v1 |
 | `dashboard/`, the code it imports (`assistant_core/`, `assistant_service/`, `utils/`, `serving/settings.py`, `voice_server/settings.py`, `web_search_mcp/`, `wikipedia_mcp/`, and `ops/paths.py`, `ops/ha_client.py`, `ops/pipeline_runs.py`), and the configs it reads (`config/harness.toml`, `config/serving.toml`, `config/voice.toml`) | The exchange dashboard | Added 2026-11-11: the dashboard runs as its own service and kept old code until restarted by hand. Widened 2026-11-21: after #131 added a key to `config/voice.toml`, the dashboard's old settings code rejected it and the pronunciation list failed |
 | `voice/`, `voice_server/`, `config/voice.toml`, `config/voices/`, and the `speech_server/`, `utils/` and `assistant_core/models.py` code and `config/harness.toml` fillers it uses | The voice. A change to `config/voice.toml` also has Home Assistant reload its Wyoming entry and clear its text-to-speech cache (`voice handoff`) | Added 2026-11-21 with the `voice` agent |
+| `config/music.toml`, `music/`, `scripts/ha_setup.py` | Runs `ha_setup.py --only music`, after any component copy | Added 2026-12-04: the step rewrites the ducking and latest-episode automations and which players Assist sees (doc 07 §3.2), so a merge reaches Home Assistant without a command by hand |
 | `scripts/services.sh` | Rewrites and reloads every agent | As in v1 |
 | `docker/searxng/` | SearXNG | As in v1 |
 | `Brewfile` | Nothing | Programs are upgraded by hand (3.8) |
@@ -127,6 +130,7 @@ The health check is still one launchd agent that runs every five minutes, checks
 | The harness | `GET /health`, with its key | 200. Its answer also says whether it can reach llama-server and the tool server |
 | The tool server | `GET /healthz`, as in v1 | It lists the tools the harness depends on |
 | Whisper, Kokoro, Home Assistant, the VM | As in v1 | As in v1 |
+| The VM's Wi-Fi bridge | `ifconfig bridge100` | Its Wi-Fi member does not learn addresses, and the Mac's own address is not in its address cache. Skipped when the VM is stopped or bridged to Ethernet |
 | SearXNG | `GET /`, as in v1; with `--full`, one real search of the web engines | The status is below 500; with `--full`, at least one web engine answers. The detail names the engines that answered and those that did not, with SearXNG's reason, and says "no fallback" when only one answered |
 | The newsletters pull | `status.json` in the newsletters folder (doc 14 §3.2) | Report only, never restarted: the last good pull is under three hours old. Skipped before the Gmail app password is stored, or while the agent is not loaded |
 | Ollama | As in v1 | Until M2, then removed |
@@ -147,9 +151,14 @@ The health check is still one launchd agent that runs every five minutes, checks
 | SearXNG is needed (Brave has under $0.20 of credit left, has no key, failed within the hour, or a benchmark runs) and does not answer | `scripts/searxng.sh up`, in the background (see DEVIATIONS) | 10 minutes |
 | Nothing needs SearXNG and Docker Desktop is running | `scripts/searxng.sh off`, which also quits Docker Desktop | 10 minutes |
 | The VM is stopped | Starts it | 30 minutes |
+| The VM's Wi-Fi bridge learns addresses on Wi-Fi, or holds the Mac's own address there | Turns learning off on the Wi-Fi member, then removes the Mac's address, through two commands a sudoers rule allows without a password (below) | Nothing: it runs at every check that finds it |
 | Home Assistant has failed checks while the VM runs | Nothing: the failures are recorded, and the VM is left running (see DEVIATIONS) | |
 | A deploy is running (the maintenance flag is set) | Nothing | |
 | The check was installed with `--leave-vm`, as on the laptop | Everything above except starting the VM, which is stopped there on purpose | |
+
+**The Wi-Fi bridge.** Added 2026-12-06. UTM bridges the VM onto Wi-Fi through `bridge100`. Wi-Fi accepts frames only from the Mac's own address, so the bridge's Wi-Fi member runs MACNAT: the VM's frames leave with the Mac's address. Wi-Fi sends broadcasts and multicast back (ARP, mDNS, LLMNR), still carrying that address, and a bridge that learns addresses on its Wi-Fi member then records the Mac's own address as out on Wi-Fi. From then on everything the VM sends to the Mac, the speech, the voice and the harness, goes out over the air and is lost, for up to 20 minutes after the last echo. Music Assistant's discovery traffic made the echoes frequent enough on 2026-12-04 that Jarvis stopped within seconds of each fix. With learning off, the bridge hands any frame it has no entry for to both the Mac and Wi-Fi, which with two members costs nothing. UTM builds the bridge again, with learning on, whenever the VM starts or the Mac reboots, so the check looks every run; Jarvis can be silent for up to five minutes after either.
+
+Changing the bridge needs root, and the health check runs as the Mac's user. `scripts/wifi_bridge_sudoers.sh install`, run by bootstrap's system step, writes `/etc/sudoers.d/studio-assistant-wifi-bridge`, which lets that user run exactly `/sbin/ifconfig bridge100 -learn <Wi-Fi interface>` and `/sbin/ifconfig bridge100 deladdr <the Mac's address>` without a password (doc 12 §3.9). Without the rule the check still fails and names the script to run.
 
 These are v1's rules with the two new services added, plus two for llama-server that its `/health` cannot see. A slot can stay busy and silent while `/health` answers 200, so the failure count never rises: on 2026-10-20 two requests pinned to one slot hung it until the client gave up, and answers stayed worse until a restart. The daily restart clears damage of that kind that builds up too slowly for a check to notice. The waits stop a part that is truly broken from being restarted every five minutes; the report shows the pattern, and a person decides. When llama-server is restarted, the harness warms it again by itself (3.1).
 
@@ -306,6 +315,7 @@ Added 2026-11-20. The `llama` agent runs whichever engine `config/serving.toml` 
 | The slow-request count rises | Answers start late; nothing restarts | Compare `cache_n` in the exchange log before and after the last change; an upgrade of llama.cpp or a change to the prompt is the usual cause |
 | The harness key in Home Assistant is stale | Every question gets "I can't reach the assistant right now" | Run `ha_setup.py` again |
 | A deploy changes the prompt but the warm-up fails | The smoke test still runs; only the first question is slow | Nothing; the next question warms the slot |
+| The VM's Wi-Fi bridge holds the Mac's own address on Wi-Fi | Jarvis is silent: the VM cannot reach speech to text, the voice or the harness, though Home Assistant opens from the laptop | Nothing; the next health check repairs it. If `wifi_bridge` keeps failing with "no sudo rule", run `scripts/wifi_bridge_sudoers.sh install` in Terminal once |
 | The notes backup is never pulled | The only copy is on the Mac | `mini.sh logs` runs it; the weekly report says when it last ran |
 | An upgrade of llama.cpp breaks tool calls | The benchmark shows malformed calls before any deploy | Stay pinned; report it upstream |
 

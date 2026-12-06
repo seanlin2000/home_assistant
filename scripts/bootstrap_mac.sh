@@ -7,7 +7,7 @@
 # own keyboard:  bash /Volumes/<drive>/studio-assistant-move/bootstrap_mac.sh
 # It restores the other Mac's settings, keys, history, Brave Search key and Home Assistant VM, points Home Assistant at this Mac, and asks the test
 # question. Without an export folder it sets up the services alone, and --repo is required. Runs as the ordinary user; the system steps (power,
-# firewall, SSH hardening) ask for that user's password through sudo once.
+# firewall, the Wi-Fi bridge's sudo rule, SSH hardening) ask for that user's password through sudo once.
 #   --from FOLDER   an export folder (default: the folder this script is in, when it holds manifest.txt)
 #   --dir DIR       where the production checkout goes, relative to your home folder (default: code/home_assistant_live)
 #   --dry-run       print every step, change nothing
@@ -56,6 +56,7 @@ if [[ -n "$FROM" ]]; then
         exit 1
     }
     [[ -n "$REPO" ]] || REPO="$(sed -n 's/^repo=//p' "$FROM/manifest.txt")"
+    RESTORED_MARKER="$FROM/restored.txt"
 fi
 [[ -n "$REPO" ]] || {
     echo "--repo is required without an export folder" >&2
@@ -67,9 +68,9 @@ BREWFILE="$HERE/Brewfile"
 APP_SUPPORT_DIR="$HOME/Library/Application Support/studio-assistant"
 LOG_DIR="$HOME/Library/Logs/studio-assistant"
 VM_NAME="${HAOS_VM_NAME:-Home Assistant}"
-# The API keys' Keychain items, as web_search_mcp/brave_client.py and stocks_mcp/finnhub_client.py read them. Each travels as <account>.key.
+# The API keys' Keychain items, as web_search_mcp/brave_client.py and stocks_mcp/finnhub_client.py and the dashboard's Music tab (music/music_assistant.py) read them. Each travels as <account>.key.
 KEYCHAIN_SERVICE="studio-assistant"
-KEYCHAIN_ACCOUNTS=(brave-search-api finnhub-api)
+KEYCHAIN_ACCOUNTS=(brave-search-api finnhub-api music-assistant-token)
 export PATH="/opt/homebrew/bin:$PATH"
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -114,7 +115,7 @@ store_keychain_key() {
 
 step "what this needs from you, all in the first few minutes"
 cat <<EOF
-    - your Mac login password: Homebrew, Docker and UTM's installers, then the power and firewall settings
+    - your Mac login password: Homebrew, Docker and UTM's installers, then the power, firewall and Wi-Fi bridge settings
     - a click to install Xcode's command line tools (then run this script again), and to accept Docker's terms
     - "Allow" when macOS asks whether Terminal may control System Events and UTM, and access UTM's data
     Once it prints "nothing below needs you", you can walk away.
@@ -161,14 +162,21 @@ run mkdir -p "$LOG_DIR/exchanges"
 if [[ -n "$FROM" ]]; then
     step "restoring from $FROM ($(sed -n 's/^from_mac=//p' "$FROM/manifest.txt"), exported $(sed -n 's/^exported_at=//p' "$FROM/manifest.txt"))"
     # An earlier run that finished removed the secrets from the folder (section 8), so each part is restored only while it is there.
-    if [[ -f "$FROM/env" ]]; then
-        echo "    .env"
-        restore_keeping_backup "$FROM/env" "$TARGET_DIR/.env"
-        run chmod 600 "$TARGET_DIR/.env"
-    fi
-    if [[ -d "$FROM/app-support" ]]; then
-        echo "    API keys, the harness database and the Brave spend log"
-        restore_keeping_backup "$FROM/app-support" "$APP_SUPPORT_DIR"
+    # .env and the app support folder are restored once per export: later steps write to both (ha_setup.py records the Wyoming entries it makes
+    # in .env), and restoring them again on a rerun would put the old entry ids back, so the next integrations step would make another pair.
+    if [[ -f "$RESTORED_MARKER" ]]; then
+        echo "    .env and the API keys: restored on an earlier run ($(cat "$RESTORED_MARKER")); this Mac's copies are kept"
+    else
+        if [[ -f "$FROM/env" ]]; then
+            echo "    .env"
+            restore_keeping_backup "$FROM/env" "$TARGET_DIR/.env"
+            run chmod 600 "$TARGET_DIR/.env"
+        fi
+        if [[ -d "$FROM/app-support" ]]; then
+            echo "    API keys, the harness database and the Brave spend log"
+            restore_keeping_backup "$FROM/app-support" "$APP_SUPPORT_DIR"
+        fi
+        $DRY_RUN || date '+%Y-%m-%d %H:%M:%S' >"$RESTORED_MARKER"
     fi
     if [[ -d "$FROM/logs" ]]; then
         # Merged, never overwritten: a day this Mac already logged keeps its own file.
@@ -199,6 +207,9 @@ else
         as_root "$FW" --add "$program"
         as_root "$FW" --unblockapp "$program"
     done
+
+    step "Wi-Fi bridge: let the health check stop the VM's bridge learning addresses on Wi-Fi, which otherwise cuts the VM off from this Mac"
+    run "$TARGET_DIR/scripts/wifi_bridge_sudoers.sh" install
 
     step "SSH: only this user, keys only (only when this session came in over SSH)"
     DROPIN=/etc/ssh/sshd_config.d/010-studio-assistant.conf
@@ -262,7 +273,7 @@ elif command -v utmctl >/dev/null && utmctl list 2>/dev/null | grep -q "$VM_NAME
     echo "    VM already registered"
 else
     echo "    no VM: move one with scripts/export_to_new_mac.sh on the old Mac, or create a fresh one:"
-    echo "      HAOS_VM_MEMORY_MB=3072 $TARGET_DIR/scripts/haos_vm.sh create   (then uv run python scripts/ha_setup.py --host <its address>)"
+    echo "      $TARGET_DIR/scripts/haos_vm.sh create   (then uv run python scripts/ha_setup.py --host <its address>)"
 fi
 
 step "nothing below needs you: the model download can take an hour, then the services start and Home Assistant is pointed here"
@@ -276,8 +287,8 @@ run "$TARGET_DIR/scripts/services.sh" install
 
 # ---------------------------------------------------------------- 7. Home Assistant
 if [[ -n "$FROM" ]]; then
-    step "pointing Home Assistant at this Mac (waits for it to boot; the first boot after a move takes a few minutes)"
-    run bash -c "cd '$TARGET_DIR' && uv run python scripts/ha_setup.py --only integrations --only pipeline"
+    step "pointing Home Assistant at this Mac, and its music automations (waits for it to boot; the first boot after a move takes a few minutes)"
+    run bash -c "cd '$TARGET_DIR' && uv run python scripts/ha_setup.py --only integrations --only pipeline --only music"
 
     step "the test question, through Home Assistant"
     run bash -c "cd '$TARGET_DIR' && uv run python -m ops.smoke"

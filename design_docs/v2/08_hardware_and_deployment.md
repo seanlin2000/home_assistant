@@ -74,6 +74,7 @@ Each port is bound to the narrowest address that still works. A service bound to
 | 8770 | The harness | The network | Home Assistant | An API key, a list of allowed host names, and refusal of browser requests (doc 12 §3.9) |
 | 10210 | The voice: OmniVoice or Kokoro, whichever `config/voice.toml` names | The network | Home Assistant | Nothing, as for Whisper |
 | 8775 | The exchange dashboard (doc 13) | The network | A browser on the home network | A list of allowed host names and refusal of other sites' pages. It has no key of its own; its chat box asks the harness with the harness's key, which stays on the Mac |
+| 8785 | The price tracker's API (the `price_tracker` repository, doc 18) | The network | The Price Tracker app on the laptop; the tool server, on `127.0.0.1` | A key (`api.key`), a list of allowed host names, and refusal of browser requests |
 | 22 | SSH | The network | Your laptop | Keys only, one user (v1/10 §3.9) |
 | 8090 | llama-server | `127.0.0.1` | The harness, the benchmark | An API key |
 | 8765 | The tool server | `127.0.0.1` | The harness, the benchmark | Its existing host-name check |
@@ -83,6 +84,8 @@ Each port is bound to the narrowest address that still works. A service bound to
 Whisper and Kokoro stay open to the network because Home Assistant runs in its own VM with its own address, so it cannot reach the Mac's `127.0.0.1`. Anyone on the home network could send them audio or text. That was already true in v1, and they hold no data.
 
 The harness's port, 8770, is new. Nothing else in the project uses it. So is the dashboard's, 8775: anyone on the home network can read the last 14 days of questions and the pages the tools read, and ask the assistant questions, and nothing outside it can, as long as the router forwards no ports to the Mac.
+
+The price tracker's port, 8785, is open to the network because the Price Tracker app on the laptop calls it. Without its key, a device on the home network gets only a refusal; with it, the device could read and change the tracked items, which hold no payment details.
 
 ### 3.3 The memory budget
 
@@ -146,7 +149,7 @@ At M8, the whole system moves to the new Mac with v1/10's tools. The laptop then
 | The harness's address and port | The harness's config file (doc 10) | Every address, port 8770 |
 | The tool server's address | The tool server's launchd agent, written by `scripts/services.sh` | `127.0.0.1:8765` from M2 |
 | The KV pool and the RAM prompt cache | `config/serving.toml`, `context_tokens` and `prompt_cache_mib` | 18,432 tokens and 1,024 MiB on the laptop; set per machine in M1 and M8 |
-| VM memory | `HAOS_VM_MEMORY_MB` | 3,072 MB on the new Mac, as in v1 |
+| VM memory and cores | `HAOS_VM_MEMORY_MB`, `HAOS_VM_CPUS` | 8,192 MB and 4 cores, raised on 2026-12-04 when Music Assistant's streams stalled at 3,072 MB and 2 cores (doc 07 §3.2) |
 
 ## 6. Failure modes
 

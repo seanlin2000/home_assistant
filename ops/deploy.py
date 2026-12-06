@@ -81,6 +81,7 @@ RULES: tuple[Rule, ...] = (
             "restaurants_mcp/",
             "subway_mcp/",
             "stocks_mcp/",
+            "price_tracking_mcp/",
             "updates_mcp/",
             "newsletters_mcp/",
             "assistant_core/",
@@ -111,8 +112,10 @@ RULES: tuple[Rule, ...] = (
             "speech_server/",
             "serving/settings.py",
             "utils/pronunciation_utils.py",
+            "utils/revisioned_store_utils.py",
             "utils/spoken_sentence_utils.py",
             "utils/engine_override_utils.py",
+            "utils/gguf_utils.py",
             "assistant_core/__init__.py",
             "assistant_core/models.py",
             "assistant_service/__init__.py",
@@ -138,15 +141,33 @@ RULES: tuple[Rule, ...] = (
             "speech_server/",
             "config/speech.toml",
             "scripts/speech_env.sh",
+            "music/__init__.py",
+            "music/settings.py",
+            "music/store.py",
+            "config/music.toml",
+            "utils/revisioned_store_utils.py",
+            "utils/snapshot_utils.py",
+            "utils/text_utils.py",
             "serving/__init__.py",
             "serving/settings.py",
             "utils/__init__.py",
             "utils/engine_override_utils.py",
+            "utils/gguf_utils.py",
         ),
         actions=("restart:speech",),
         why="the speech server's code or settings changed, or code it imports",
     ),
+    Rule(
+        prefixes=("config/music.toml", "music/", "scripts/ha_setup.py"),
+        actions=("configure_music_in_home_assistant",),
+        why="what the music step writes into Home Assistant changed: the ducking and latest-episode automations, and which players Assist sees",
+    ),
     Rule(prefixes=("scripts/services.sh",), actions=("reinstall_agents",), why="launchd definitions changed"),
+    Rule(
+        prefixes=("impersonate/requirements.txt", "scripts/impersonate_env.sh"),
+        actions=("impersonate_env",),
+        why="the sandboxed curl_cffi helper's requirements changed; the helper starts afresh for each refresh and answer, so nothing restarts",
+    ),
     Rule(prefixes=("docker/searxng/",), actions=("restart_searxng",), why="SearXNG configuration changed"),
     Rule(prefixes=("config/tools.toml",), actions=("restart:harness",), why="the tools the harness may call changed; it reads them at start"),
     Rule(
@@ -154,6 +175,7 @@ RULES: tuple[Rule, ...] = (
             "dashboard/",
             "assistant_core/",
             "assistant_service/",
+            "music/",
             "utils/",
             "ops/__init__.py",
             "ops/paths.py",
@@ -168,6 +190,7 @@ RULES: tuple[Rule, ...] = (
             "config/harness.toml",
             "config/serving.toml",
             "config/voice.toml",
+            "config/music",
         ),
         actions=("restart:dashboard",),
         why="the exchange dashboard's code, code it imports, or a config file it reads changed",
@@ -175,6 +198,7 @@ RULES: tuple[Rule, ...] = (
 )
 ACTION_ORDER = (
     "sync_env",
+    "impersonate_env",
     "reinstall_agents",
     "restart:llama",
     "restart:mcp",
@@ -185,6 +209,7 @@ ACTION_ORDER = (
     "hand_voice_to_home_assistant",
     "restart_searxng",
     "deploy_component",
+    "configure_music_in_home_assistant",  # after deploy_component, whose Home Assistant restart the music step waits out
 )
 # Actions that start the engine again; before them `serving check` must pass, or launchd would keep restarting a launch that refuses.
 ENGINE_STARTS = {"restart:llama", "reinstall_agents"}
@@ -287,6 +312,8 @@ def execute(action: str) -> None:
     if action == "sync_env":
         for environment in ENVIRONMENTS:
             run([str(scripts / environment.setup_script)])
+    elif action == "impersonate_env":
+        run([str(scripts / "impersonate_env.sh")])
     elif action == "reinstall_agents":
         retire_agents_the_checkout_does_not_list()
         run([str(scripts / "services.sh"), "install"])
@@ -298,6 +325,8 @@ def execute(action: str) -> None:
         run([str(PROJECT_DIR / ".venv" / "bin" / "voice"), "handoff"], timeout=VOICE_HANDOFF_TIMEOUT_SECONDS)
     elif action == "deploy_component":
         run([str(PROJECT_DIR / ".venv" / "bin" / "python"), str(scripts / "deploy_component.py")])
+    elif action == "configure_music_in_home_assistant":
+        run([str(PROJECT_DIR / ".venv" / "bin" / "python"), str(scripts / "ha_setup.py"), "--only", "music"])
     else:
         raise ValueError(f"unknown action {action}")
 

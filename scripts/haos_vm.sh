@@ -11,8 +11,9 @@
 set -euo pipefail
 
 VM_NAME="${HAOS_VM_NAME:-Home Assistant}"
-VM_MEMORY_MB="${HAOS_VM_MEMORY_MB:-4096}"
-VM_CPUS="${HAOS_VM_CPUS:-2}"
+# Music Assistant decrypts and re-encodes every song inside the VM: at 3 GB and 2 cores its Spotify streams stalled (2026-12-04), at 8 GB and 4 they did not.
+VM_MEMORY_MB="${HAOS_VM_MEMORY_MB:-8192}"
+VM_CPUS="${HAOS_VM_CPUS:-4}"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BRIDGE_INTERFACE="${HAOS_BRIDGE_INTERFACE:-$("$PROJECT_DIR/scripts/network_identity.sh" interface 2>/dev/null || true)}"
 # Where UTM keeps the VMs it made; a VM copied from another Mac goes here too.

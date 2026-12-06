@@ -7,7 +7,7 @@ from assistant_core.llama_server_client import response_request_body
 from assistant_core.llm_client import to_ollama_message
 from assistant_core.models import AgentEvent, AgentPolicy, AnswerDelta, Done, FillerSpoken, Message, Role, ToolCall, ToolFinished, ToolStarted
 from assistant_core.prompts import SILENCE_MARKER, question_with_block
-from tests.fakes import FakeToolBox, ScriptedLLM, empty_reply, malformed_reply, several_tool_calls_reply, text_reply, tool_replies_past_the_cap, tool_reply, with_thinking
+from tests.fakes import FakeToolBox, ScriptedLLM, empty_reply, malformed_reply, mixed_tool_calls_reply, several_tool_calls_reply, text_reply, tool_replies_past_the_cap, tool_reply, with_thinking
 
 
 async def collect(llm: ScriptedLLM, tools: FakeToolBox, policy: AgentPolicy | None = None) -> list[AgentEvent]:
@@ -53,6 +53,43 @@ async def test_tool_round_cap_forces_a_final_answer() -> None:
     assert transcript.tool_call_count == 3
     assert transcript.final_answer == "Here is what I have."
     assert agent_loop.TOOL_LIMIT_NOTICE in [message.content for message in llm.seen_messages[-1]]
+
+
+def calculator_replies(count: int) -> list[list]:
+    return [tool_reply(f"{step} * 2", f"call_calc_{step}", "calculate") for step in range(count)]
+
+
+async def test_a_calculator_chain_longer_than_the_round_cap_runs_to_the_end() -> None:
+    llm = ScriptedLLM([tool_reply("gold price"), *calculator_replies(5), text_reply("Here is the total.")])
+    events = await collect(llm, FakeToolBox(), AgentPolicy(max_tool_rounds=2, filler_phrases=["Checking."]))
+    transcript = events[-1].transcript
+    assert transcript.hit_tool_round_cap is False
+    assert transcript.tool_call_count == 6
+    assert transcript.final_answer == "Here is the total."
+
+
+async def test_a_model_that_keeps_calculating_stops_at_the_calculator_ceiling() -> None:
+    llm = ScriptedLLM([*calculator_replies(agent_loop.CALCULATOR_ROUND_CEILING + 1), text_reply("Here is what I have.")])
+    events = await collect(llm, FakeToolBox())
+    transcript = events[-1].transcript
+    assert transcript.hit_tool_round_cap is True
+    assert transcript.tool_call_count == agent_loop.CALCULATOR_ROUND_CEILING + 1
+    assert agent_loop.TOOL_LIMIT_NOTICE in [message.content for message in llm.seen_messages[-1]]
+
+
+async def test_a_round_that_mixes_search_and_the_calculator_counts_toward_the_cap() -> None:
+    llm = ScriptedLLM([mixed_tool_calls_reply("search_and_read", "calculate"), tool_reply("q2", "call_2"), text_reply("Here is what I have.")])
+    events = await collect(llm, FakeToolBox(), AgentPolicy(max_tool_rounds=1, filler_phrases=["Checking."]))
+    transcript = events[-1].transcript
+    assert transcript.hit_tool_round_cap is True
+    assert transcript.tool_call_count == 3
+
+
+async def test_calculator_calls_do_not_raise_the_word_limit() -> None:
+    llm = ScriptedLLM([mixed_tool_calls_reply("search_and_read", "calculate"), *calculator_replies(1), text_reply("Done.")])
+    await collect(llm, FakeToolBox())
+    assert llm.seen_messages[1][-1].content.endswith("the answer word limit is now about 39 spoken words.")
+    assert "word limit" not in llm.seen_messages[2][-1].content
 
 
 async def test_the_last_result_ends_with_the_word_limit_raised_for_each_call_and_the_record_keeps_the_result_alone() -> None:

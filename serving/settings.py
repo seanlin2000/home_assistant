@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from utils.engine_override_utils import OVERRIDES_DIR, EngineOverride
+from utils.gguf_utils import model_files, shard_count, shard_number
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 SERVING_CONFIG_PATH = PROJECT_DIR / "config" / "serving.toml"
@@ -53,21 +54,48 @@ class Sampling(StrictModel):
         return self.model_dump()
 
 
+class ModelShard(StrictModel):
+    """One file of a pinned model: where it goes on this Mac, where Hugging Face serves it, and the SHA-256 it must have."""
+
+    path: Path
+    download_url: str
+    sha256: str
+
+
 class PinnedFile(StrictModel):
-    """A GGUF file pinned to one Hugging Face revision and SHA-256, so the launch serves exactly the file the benchmark measured."""
+    """A GGUF file pinned to one Hugging Face revision and SHA-256, so the launch serves exactly the file the benchmark measured. A model split into
+    shards names its first shard in gguf and sha256, and the later shards' hashes in later_shards_sha256."""
 
     gguf: str
     source: str
     revision: str
     sha256: str
+    source_folder: str = ""  # the folder inside the Hugging Face repository that holds the file; empty when it sits at the top
+    later_shards_sha256: list[str] = []  # shards 2 to N of a split model, in order; empty for a model in one file
+
+    @model_validator(mode="after")
+    def require_the_first_shard_and_one_hash_per_later_shard(self) -> "PinnedFile":
+        name = self.gguf_path.name
+        if shard_number(name) != 1:
+            raise ValueError(f"gguf = {name!r} is not the first shard; name the -00001- file and list the later shards' hashes in later_shards_sha256")
+        later_shard_count = shard_count(name) - 1
+        if len(self.later_shards_sha256) != later_shard_count:
+            raise ValueError(f"{name} has {later_shard_count} later shard(s), but later_shards_sha256 lists {len(self.later_shards_sha256)} hash(es)")
+        return self
 
     @property
     def gguf_path(self) -> Path:
         return Path(self.gguf).expanduser()
 
     @property
-    def download_url(self) -> str:
-        return f"https://huggingface.co/{self.source}/resolve/{self.revision}/{self.gguf_path.name}"
+    def shards(self) -> list[ModelShard]:
+        """Every file the launch loads for this model, in order: the first shard (or the only file), then the later shards."""
+        hashes = [self.sha256, *self.later_shards_sha256]
+        return [ModelShard(path=path, download_url=self.download_url(path.name), sha256=sha256) for path, sha256 in zip(model_files(self.gguf_path), hashes)]
+
+    def download_url(self, file_name: str) -> str:
+        repository_path = f"{self.source_folder}/{file_name}" if self.source_folder else file_name
+        return f"https://huggingface.co/{self.source}/resolve/{self.revision}/{repository_path}"
 
 
 class DraftModel(PinnedFile):

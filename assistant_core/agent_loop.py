@@ -1,6 +1,7 @@
 """The agent loop: prompt the model, run any tools it asks for, prompt again, stream the spoken answer. Same code in the benchmark and the product."""
 
 import asyncio
+import itertools
 import json
 import random
 import re
@@ -11,8 +12,10 @@ from datetime import date
 from assistant_core.llm_client import LLMClient
 from assistant_core.memory import ConversationMemory, NoMemory
 from assistant_core.models import (
+    CALCULATOR_TOOL_NAMES,
     MOVIES_TOOL_NAMES,
     NEWSLETTERS_TOOL_NAMES,
+    PRICE_TRACKING_TOOL_NAMES,
     REDDIT_TOOL_NAMES,
     REDDIT_UNAVAILABLE_PREFIX,
     RESTAURANTS_TOOL_NAMES,
@@ -60,6 +63,9 @@ from utils.spoken_reading_utils import is_reading, shortened_reading
 EMPTY_COMPLETION_RETRIES = 1
 MALFORMED_RETRIES = 1
 REPEATED_CALL_NOTE = "You already made this exact call for this question; here is its result again. Use it rather than calling again."
+# A calculator-only round takes milliseconds and returns one short line, so it does not count toward the tool round cap and a chain of dependent
+# math steps runs to the end; this ceiling only stops a model that keeps calculating in a loop.
+CALCULATOR_ROUND_CEILING = 8
 TOOL_LIMIT_NOTICE = "Tool call limit reached. Answer the user now with what you already know; do not call any more tools."
 CUT_TO_FIT_NOTE = "(The rest was cut to fit. Answer the user now from what is here; do not call any more tools.)"
 # Search results measured 3.6 characters a token on average with Qwen's tokenizer, and as few as 2 on pages of tables and numbers;
@@ -107,6 +113,35 @@ class SpeechHold:
         if self._released or held_text.strip() == SILENCE_MARKER or WRITTEN_TOOL_CALL.match(held_text):
             return ""
         return held_text
+
+
+class ToolRoundAllowance:
+    """The tool rounds this exchange may still run: the cap counts rounds that call any tool besides the calculator, and calculator-only rounds have their own ceiling."""
+
+    def __init__(self, max_tool_rounds: int) -> None:
+        self._max_tool_rounds = max_tool_rounds
+        self._tool_rounds = 0
+        self._calculator_rounds = 0
+
+    def allows(self, calls: list[ToolCall]) -> bool:
+        if uses_only_the_calculator(calls):
+            return self._calculator_rounds < CALCULATOR_ROUND_CEILING
+        return self._tool_rounds < self._max_tool_rounds
+
+    def count(self, calls: list[ToolCall]) -> None:
+        if uses_only_the_calculator(calls):
+            self._calculator_rounds += 1
+        else:
+            self._tool_rounds += 1
+
+
+def uses_only_the_calculator(calls: list[ToolCall]) -> bool:
+    return all(call.name in CALCULATOR_TOOL_NAMES for call in calls)
+
+
+def calls_that_raise_the_word_limit(records: list[ToolCallRecord]) -> int:
+    """Every call except the calculator's: its result is a step toward a number, not another fact to say."""
+    return sum(1 for record in records if record.call.name not in CALCULATOR_TOOL_NAMES)
 
 
 class ModelReply:
@@ -185,10 +220,10 @@ async def run(conversation: list[Message], llm: LLMClient, tools: ToolBox, polic
     answer_before = previous_answer(conversation)
     transcript.per_question_block = per_question_block(today or date.today(), word_limit_for(question, previous_answer=answer_before), directive, memory.get_context(conversation))
     spoken_question = put_block_before_question(messages, transcript.per_question_block)
-    max_tool_rounds = tool_round_cap(transcript.route, policy.max_tool_rounds)
+    rounds = ToolRoundAllowance(tool_round_cap(transcript.route, policy.max_tool_rounds))
     runner = ToolCallRunner(tools, policy, started)
     reading = None
-    for round_index in range(max_tool_rounds + 1):
+    for round_index in itertools.count():
         reply = ModelReply()
         async for event in stream_model_reply(llm, messages, tool_specs, policy, reply, cap, transcript, started):
             yield event
@@ -200,14 +235,16 @@ async def run(conversation: list[Message], llm: LLMClient, tools: ToolBox, polic
         record_model_reply(transcript, reply, messages)
         if not reply.tool_calls:
             break
-        if round_index == max_tool_rounds or transcript.hit_context_limit:
-            transcript.hit_tool_round_cap = round_index == max_tool_rounds
+        round_allowed = rounds.allows(reply.tool_calls)
+        if not round_allowed or transcript.hit_context_limit:
+            transcript.hit_tool_round_cap = not round_allowed
             messages.extend(limit_notices(reply.tool_calls))
             reply = ModelReply()
             async for event in stream_model_reply(llm, messages, tool_specs, policy, reply, cap, transcript, started):
                 yield event
             record_model_reply(transcript, reply, messages)
             break
+        rounds.count(reply.tool_calls)
         async for event in execute_tool_calls(runner, reply.tool_calls, round_index, messages, transcript, policy):
             yield event
         reading = reading_to_speak(reply.tool_calls, transcript.tool_call_records)
@@ -217,7 +254,8 @@ async def run(conversation: list[Message], llm: LLMClient, tools: ToolBox, polic
             break
         if not next_request_fits(messages, transcript, policy):
             cut_last_results_to_fit(messages, transcript, policy)
-        add_word_limit_after_results(messages, word_limit_for(question, len(transcript.tool_call_records), answer_before))
+        if not uses_only_the_calculator(reply.tool_calls):
+            add_word_limit_after_results(messages, word_limit_for(question, calls_that_raise_the_word_limit(transcript.tool_call_records), answer_before))
     restore_spoken_question(messages, spoken_question)
     finish_transcript(transcript, reply, cap, messages, started)
     if reading:
@@ -365,7 +403,7 @@ async def stream_model_reply(
 
 def filler_for(tool_name: str, policy: AgentPolicy) -> str:
     """The sentence spoken while the first tool of an exchange runs: a web line for search tools, a forecast line for the weather, a numbers line for
-    sports, a listings line for shows and for movies, a Michelin line for restaurants, a newsletters line, a train line for the subway, a markets line for stocks, an updates line, a Reddit line, a math line for everything else.
+    sports, a listings line for shows and for movies, a Michelin line for restaurants, a newsletters line, a train line for the subway, a markets line for stocks, an updates line, a tracker line for tracked prices, a Reddit line, a math line for everything else.
     """
     if tool_name in SEARCH_TOOL_NAMES:
         phrases = policy.filler_phrases
@@ -387,6 +425,8 @@ def filler_for(tool_name: str, policy: AgentPolicy) -> str:
         phrases = policy.stocks_filler_phrases
     elif tool_name in UPDATES_TOOL_NAMES:
         phrases = policy.updates_filler_phrases
+    elif tool_name in PRICE_TRACKING_TOOL_NAMES:
+        phrases = policy.prices_filler_phrases
     elif tool_name in REDDIT_TOOL_NAMES:
         phrases = policy.reddit_filler_phrases
     else:
@@ -560,7 +600,7 @@ def room_left_for_results(messages: list[Message], transcript: Transcript, polic
 
 
 def add_word_limit_after_results(messages: list[Message], word_limit: int) -> None:
-    """Each tool call raises the word limit, so it is restated after the last result, the last thing the model reads before answering, where it
+    """Each tool call besides the calculator's raises the word limit, so it is restated after the last result, the last thing the model reads before answering, where it
     leaves the cached prompt before it untouched. The note before the question could count only the question."""
     last_result = messages[-1]
     messages[-1] = last_result.model_copy(update={"content": f"{last_result.content}\n\n{word_limit_after_tools_line(word_limit)}"})

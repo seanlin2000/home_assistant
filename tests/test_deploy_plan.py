@@ -97,6 +97,12 @@ def test_services_script_change_reinstalls_agents_instead_of_individual_restarts
     assert actions("scripts/services.sh", "uv.lock") == ["sync_env", "reinstall_agents"]
 
 
+def test_the_impersonating_helpers_requirements_rebuild_its_environment_and_its_code_restarts_nothing() -> None:
+    assert actions("impersonate/requirements.txt") == ["impersonate_env"]
+    assert actions("scripts/impersonate_env.sh", "uv.lock") == ["sync_env", "impersonate_env"]
+    assert actions("impersonate/fetch_helper.py", "impersonate/sandbox.sb") == []
+
+
 def test_searxng_config_restarts_the_container_and_component_deploy_runs_last() -> None:
     assert actions("docker/searxng/settings.yml", "custom_components/studio_assistant/adapter.py", "web_search_mcp/settings.py") == [
         "restart:mcp",
@@ -104,6 +110,25 @@ def test_searxng_config_restarts_the_container_and_component_deploy_runs_last() 
         "restart_searxng",
         "deploy_component",
     ]
+
+
+def test_the_music_settings_and_code_have_home_assistant_rewrite_the_music_automations() -> None:
+    assert actions("config/music.toml") == ["restart:dashboard", "restart:speech", "configure_music_in_home_assistant"]  # the speech server reads the names list
+    assert actions("music/automations.py") == ["restart:dashboard", "configure_music_in_home_assistant"]
+    assert actions("scripts/ha_setup.py") == ["configure_music_in_home_assistant"]
+
+
+def test_the_music_step_runs_after_the_component_deploy_restarts_home_assistant() -> None:
+    assert actions("custom_components/studio_assistant/adapter.py", "config/music.toml")[-2:] == ["deploy_component", "configure_music_in_home_assistant"]
+
+
+def test_the_music_action_runs_only_the_music_step_of_ha_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+    monkeypatch.setattr(deploy, "run", lambda command, timeout=1800: commands.append(command))
+
+    deploy.execute("configure_music_in_home_assistant")
+
+    assert commands == [[str(deploy.PROJECT_DIR / ".venv" / "bin" / "python"), str(deploy.PROJECT_DIR / "scripts" / "ha_setup.py"), "--only", "music"]]
 
 
 def test_plan_records_why_each_action_was_chosen() -> None:

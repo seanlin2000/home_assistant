@@ -1,8 +1,10 @@
 """What the served model holds in RAM, measured without touching the engine, for the memory tab (design doc v2/13 section 3.11).
 
-Model weights: both engines map the model's GGUF files; llama-server maps its model files (and a speculative drafter's, when serving.toml names one), so how much of a file is in RAM is how many of its pages macOS holds, which mincore reports from
-a mapping of our own. A model whose n-gram table stays on the SSD (Qwen 3.8 Flash Next, lazy_mode on) has only the rows read so far in RAM, so a
-file's size would overstate it by tens of gigabytes. vmmap would show the same per process, but it pauses the process for a second or two.
+Model weights: the engine maps the model's GGUF files (llama-server also its speculative drafter's, when serving.toml names one), so how much of a
+file is the engine's is how many of its pages the engine's mappings hold in RAM (dashboard/mapped_files.py). A model whose n-gram table stays on the
+SSD has only the rows read so far in RAM, so a file's size would overstate it by tens of gigabytes. Strata reads that table without mapping it, so it
+shows none of it, whatever macOS keeps of the file in its cache: those pages are file cache, counted as free. Nothing here depends on which model
+or engine it is.
 
 KV cache: llama-server reports no size, so it is worked out from the model file's header as llama.cpp lays the cache out: keys and values (f16) for
 every cell on each attention layer, one fixed recurrent state (f32) per slot on each recurrent layer, and for Qwen 4's sparse attention an indexer
@@ -15,11 +17,6 @@ Prompt cache: llama-server logs its use only at trace level, so the tab shows th
 """
 
 import asyncio
-import ctypes
-import ctypes.util
-import mmap
-import os
-import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -27,14 +24,14 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from dashboard.gguf_header import MetadataValue, read_gguf_metadata
+from dashboard.mapped_files import mapped_resident_bytes
 from serving.settings import Engine, ModelSettings, active_engine, load_serving_config
+from utils.gguf_utils import model_files
 
-RESIDENCY_SECONDS = 30.0  # mincore over Flash Next's 70 GB takes about a second; what is resident changes slowly
+RESIDENCY_SECONDS = 30.0  # walking the engine's regions takes about a quarter of a second per file; what is resident changes slowly
 F16_BYTES = 2
 F32_BYTES = 4
 MIB = 1024**2
-PAGE_IN_CORE = 1
-SHARD_NAME = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
 QWEN4_SPARSE_ATTENTION = "qwen4exp"
 QWEN4_INDEXER_ROWS = 2  # a raw and a pooled key per cell, when its keys are pooled (llama.cpp src/models/qwen4exp.cpp)
 INT8_BYTES = 1
@@ -45,13 +42,6 @@ STRATA_INDEXER_TAIL_KEYS = 5
 STRATA_SCALES_PER_CELL = 2
 STRATA_CELLS_PER_POOLED_KEY = 4
 STRATA_CONV_HISTORY_ROWS = 3  # each of a GatedDeltaNet layer's two convolution histories (HIST_B)
-_LIBC = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
-_LIBC.mmap.restype = ctypes.c_void_p
-_LIBC.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_longlong]
-_LIBC.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
-_LIBC.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
-MAP_FAILED = ctypes.c_void_p(-1).value
-IN_CORE_BIT = bytes(byte & PAGE_IN_CORE for byte in range(256))
 
 
 class ModelFileMemory(BaseModel):
@@ -81,7 +71,9 @@ class ServedModelMemory:
         load_model: Callable[[], ModelSettings] = lambda: load_serving_config().served_model,
         clock: Callable[[], float] = time.monotonic,
         load_engine: Callable[[], Engine] = lambda: active_engine(load_serving_config()),
+        measure_file: Callable[[Path], int] = mapped_resident_bytes,
     ) -> None:
+        self._measure_file = measure_file
         self._load_model = load_model
         self._load_engine = load_engine
         self._clock = clock
@@ -111,7 +103,7 @@ class ServedModelMemory:
     async def _resident(self, path: Path) -> int:
         kept = self._residency.get(path)
         if kept is None or self._clock() - kept[0] >= RESIDENCY_SECONDS:
-            kept = (self._clock(), await asyncio.to_thread(resident_bytes, path))
+            kept = (self._clock(), await asyncio.to_thread(self._measure_file, path))
             self._residency[path] = kept
         return kept[1]
 
@@ -130,39 +122,6 @@ def strata_model_memory(model: ModelSettings, files: list[ModelFileMemory], meta
         slots=1,
         prompt_cache_limit_bytes=model.strata.conversation_cache_mib * MIB if model.strata else 0,
     )
-
-
-def model_files(first_file: Path) -> list[Path]:
-    """A model split into shards is named name-00001-of-00003.gguf and so on; llama-server maps every shard."""
-    shard = SHARD_NAME.search(first_file.name)
-    if shard is None:
-        return [first_file]
-    count = int(shard.group(2))
-    stem = first_file.name[: shard.start()]
-    return [first_file.with_name(f"{stem}-{number:05d}-of-{count:05d}.gguf") for number in range(1, count + 1)]
-
-
-def resident_bytes(path: Path) -> int:
-    """The bytes of the file macOS holds in RAM, from mincore over a read-only mapping of our own; mapping it reads nothing from disk."""
-    size = path.stat().st_size
-    descriptor = os.open(path, os.O_RDONLY)
-    try:
-        address = _LIBC.mmap(None, size, mmap.PROT_READ, mmap.MAP_SHARED, descriptor, 0)
-        if address in (None, MAP_FAILED):
-            raise OSError(ctypes.get_errno(), f"mmap of {path.name} failed")
-        try:
-            return pages_in_core(address, size) * mmap.PAGESIZE
-        finally:
-            _LIBC.munmap(address, size)
-    finally:
-        os.close(descriptor)
-
-
-def pages_in_core(address: int, size: int) -> int:
-    flags = ctypes.create_string_buffer((size + mmap.PAGESIZE - 1) // mmap.PAGESIZE)
-    if _LIBC.mincore(address, size, flags) != 0:
-        raise OSError(ctypes.get_errno(), "mincore failed")
-    return flags.raw.translate(IN_CORE_BIT).count(PAGE_IN_CORE)
 
 
 def kv_cache_bytes(metadata: dict[str, MetadataValue], context_tokens: int, slots: int) -> int | None:
