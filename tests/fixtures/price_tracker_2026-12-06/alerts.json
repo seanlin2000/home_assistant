@@ -1,0 +1,70 @@
+{
+  "alerts": [
+    {
+      "id": 4,
+      "watch_id": 3,
+      "kind": "hotel",
+      "label": "Ace Hotel Brooklyn",
+      "created_at": "2026-12-04T07:00:00-05:00",
+      "price_cents": 64200,
+      "previous_low_cents": 70900,
+      "target_cents": 60000,
+      "new_low": true,
+      "below_target": false,
+      "detail": {
+        "nightly_cents": 30100,
+        "nights": 2
+      }
+    },
+    {
+      "id": 3,
+      "watch_id": 1,
+      "kind": "amazon",
+      "label": "Amazon Echo Dot (5th gen), Vibrant sounding speaker, Charcoal",
+      "created_at": "2026-12-04T07:00:00-05:00",
+      "price_cents": 2999,
+      "previous_low_cents": 3999,
+      "target_cents": 2999,
+      "new_low": true,
+      "below_target": true,
+      "detail": {
+        "in_stock": true
+      }
+    },
+    {
+      "id": 2,
+      "watch_id": 2,
+      "kind": "flight",
+      "label": "JFK → SFO, round trip, nonstop",
+      "created_at": "2026-12-03T07:00:00-05:00",
+      "price_cents": 27900,
+      "previous_low_cents": 33100,
+      "target_cents": 28000,
+      "new_low": true,
+      "below_target": true,
+      "detail": {
+        "leave_date": "2027-01-15",
+        "return_date": "2027-01-21",
+        "airline": "Alaska",
+        "stops": 0,
+        "departs_at": "08:05",
+        "arrives_at": "11:50"
+      }
+    },
+    {
+      "id": 1,
+      "watch_id": 1,
+      "kind": "amazon",
+      "label": "Amazon Echo Dot (5th gen), Vibrant sounding speaker, Charcoal",
+      "created_at": "2026-12-03T07:00:00-05:00",
+      "price_cents": 3999,
+      "previous_low_cents": 4999,
+      "target_cents": 2999,
+      "new_low": true,
+      "below_target": false,
+      "detail": {
+        "in_stock": true
+      }
+    }
+  ]
+}

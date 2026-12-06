@@ -89,6 +89,7 @@ class AgentPolicy(BaseModel):
     subway_filler_phrases: list[str] = Field(default_factory=lambda: list(DEFAULT_SUBWAY_FILLER_PHRASES))
     stocks_filler_phrases: list[str] = Field(default_factory=lambda: list(DEFAULT_STOCKS_FILLER_PHRASES))
     updates_filler_phrases: list[str] = Field(default_factory=lambda: list(DEFAULT_UPDATES_FILLER_PHRASES))
+    prices_filler_phrases: list[str] = Field(default_factory=lambda: list(DEFAULT_PRICES_FILLER_PHRASES))
     reddit_filler_phrases: list[str] = Field(default_factory=lambda: list(DEFAULT_REDDIT_FILLER_PHRASES))
     reddit_still_trying_phrases: list[str] = Field(default_factory=lambda: list(DEFAULT_REDDIT_STILL_TRYING_PHRASES))
     reddit_unavailable_phrases: list[str] = Field(default_factory=lambda: list(DEFAULT_REDDIT_UNAVAILABLE_PHRASES))
@@ -110,6 +111,7 @@ class AgentPolicy(BaseModel):
             *self.subway_filler_phrases,
             *self.stocks_filler_phrases,
             *self.updates_filler_phrases,
+            *self.prices_filler_phrases,
             *self.reddit_filler_phrases,
             *self.reddit_still_trying_phrases,
             *self.reddit_unavailable_phrases,
@@ -160,6 +162,10 @@ DEFAULT_STOCKS_FILLER_PHRASES = (
     "Checking the markets.",
     "One moment, pulling up the quote.",
 )
+DEFAULT_PRICES_FILLER_PHRASES = (
+    "Checking your tracked prices.",
+    "One moment, looking at your price tracker.",
+)
 DEFAULT_UPDATES_FILLER_PHRASES = (
     "Let me gather your updates.",
     "One moment, checking your updates.",
@@ -187,6 +193,8 @@ NEWSLETTERS_TOOL_NAMES = frozenset({"newsletters_list", "newsletter_summarize", 
 SUBWAY_TOOL_NAMES = frozenset({"subway_arrivals"})
 STOCKS_TOOL_NAMES = frozenset({"stock_quote"})
 UPDATES_TOOL_NAMES = frozenset({"updates"})
+# No route: routing is off for the production model (design doc v2/18 section 3.4).
+PRICE_TRACKING_TOOL_NAMES = frozenset({"price_tracking"})
 # How reddit_search's answer starts when Arctic Shift never answered, so the agent loop knows to say the could-not-reach line.
 REDDIT_UNAVAILABLE_PREFIX = "Reddit error: Reddit did not answer"
 # The router's JSON: a route, up to two more, and a one-sentence plan. Forty tokens held the route alone and cut the plan off mid-string.

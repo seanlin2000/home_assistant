@@ -1,5 +1,5 @@
 """Shared for every test: none reads the Keychain, spends a Brave search, counts one in the real usage file, records a Brave failure in the real
-failures file, touches the real newsletters folder, or wakes a launchd agent, whatever is on the machine running them."""
+failures file, touches the real newsletters folder, reads the price tracker's key, or wakes a launchd agent, whatever is on the machine running them."""
 
 from pathlib import Path
 
@@ -44,6 +44,12 @@ def woken_agents(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def no_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every Keychain read finds nothing, so no test sees a real secret or the Gmail address."""
     monkeypatch.setattr(utils.keychain_utils, "find_generic_password", lambda arguments: None)
+
+
+@pytest.fixture(autouse=True)
+def no_price_tracker_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The environment variable also reaches a tool server a test starts as its own process."""
+    monkeypatch.setenv("PRICE_TRACKING_KEY_FILE", str(tmp_path / "no-price-tracker" / "api.key"))
 
 
 @pytest.fixture(autouse=True)

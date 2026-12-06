@@ -151,6 +151,11 @@ def test_subway_arrivals_reads_public_data_and_marks_the_exchange_untrusted_for_
     assert (rule.tier.value, rule.marks_untrusted) == ("read_public", True)
 
 
+def test_price_tracking_reads_private_data_and_marks_the_exchange_untrusted_for_seller_titles() -> None:
+    rule = load_tool_table().tools["price_tracking"]
+    assert (rule.tier.value, rule.marks_untrusted) == ("read_private", True)
+
+
 def test_stock_quote_reads_public_data_and_marks_the_exchange_untrusted_for_its_search_names() -> None:
     rule = load_tool_table().tools["stock_quote"]
     assert (rule.tier.value, rule.marks_untrusted) == ("read_public", True)
