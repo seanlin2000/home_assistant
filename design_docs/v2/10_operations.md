@@ -63,6 +63,8 @@ A deploy restarts only the parts whose files changed. A restart of llama-server 
 | `newsletters` | `.venv/bin/newsletters-pull`: copies the Gmail newsletters label to dated markdown files (doc 14 §3.2) | Every 3,600 seconds (`StartInterval`) | `newsletters.log` |
 | `ollama` | Removed: `services.sh install` unloads it and deletes its plist | Never | |
 
+Two more agents run beside these but belong to the `price_tracker` repository: `com.price-tracker.api` and `com.price-tracker.check`, written by its `scripts/install_studio.sh` (doc 18 §3.1). `services.sh` neither writes nor restarts them, `deploy.sh` does not deploy them, and their logs are in `~/Library/Logs/PriceTracker/`.
+
 **Start order.** launchd starts agents in no particular order, so each one tolerates the others being missing:
 - **The harness waits for llama-server.** When the harness starts, it waits for llama-server's `/health` to report the model loaded, then warms both slots (doc 04 §3.6). Each warm-up request sends a slot its stable prompt once, so the cache holds it.
 - **The harness notices when llama-server comes back.** It asks llama-server's `/health` once a minute, on the same timer that ends quiet conversations (doc 04 §3.5). If llama-server was unreachable and is back, the harness warms both slots again. A restart of llama-server alone, by the health check or by hand, therefore never leaves the first question to read the stable prompt.

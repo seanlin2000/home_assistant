@@ -111,6 +111,7 @@ v2 holds only the docs that change or are new. Voice, Home Assistant, and the de
 | 14 Personal-data tools | [14_personal_data_tools.md](14_personal_data_tools.md) | new | Newsletters first; later Gmail, calendar, X, Reddit, and bank statements |
 | 15 Subway arrivals | [15_subway_arrivals.md](15_subway_arrivals.md) | new | Next trains and alerts at any New York City subway station, from MTA's live feeds |
 | 16 Stock quotes | [16_stock_quotes.md](16_stock_quotes.md) | new | A stock's price, P/E, and recent returns, and the market through three index funds, from Finnhub |
+| 18 Price tracking | [18_price_tracking.md](18_price_tracking.md) | new | Tracked Amazon, flight, and hotel prices, read from the price tracker's API on the same Mac, and the Prices section of the updates |
 
 ## 5. Subsystems and their tech stacks
 
