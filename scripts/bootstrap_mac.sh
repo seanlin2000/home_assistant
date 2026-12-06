@@ -7,7 +7,7 @@
 # own keyboard:  bash /Volumes/<drive>/studio-assistant-move/bootstrap_mac.sh
 # It restores the other Mac's settings, keys, history, Brave Search key and Home Assistant VM, points Home Assistant at this Mac, and asks the test
 # question. Without an export folder it sets up the services alone, and --repo is required. Runs as the ordinary user; the system steps (power,
-# firewall, SSH hardening) ask for that user's password through sudo once.
+# firewall, the Wi-Fi bridge's sudo rule, SSH hardening) ask for that user's password through sudo once.
 #   --from FOLDER   an export folder (default: the folder this script is in, when it holds manifest.txt)
 #   --dir DIR       where the production checkout goes, relative to your home folder (default: code/home_assistant_live)
 #   --dry-run       print every step, change nothing
@@ -115,7 +115,7 @@ store_keychain_key() {
 
 step "what this needs from you, all in the first few minutes"
 cat <<EOF
-    - your Mac login password: Homebrew, Docker and UTM's installers, then the power and firewall settings
+    - your Mac login password: Homebrew, Docker and UTM's installers, then the power, firewall and Wi-Fi bridge settings
     - a click to install Xcode's command line tools (then run this script again), and to accept Docker's terms
     - "Allow" when macOS asks whether Terminal may control System Events and UTM, and access UTM's data
     Once it prints "nothing below needs you", you can walk away.
@@ -207,6 +207,9 @@ else
         as_root "$FW" --add "$program"
         as_root "$FW" --unblockapp "$program"
     done
+
+    step "Wi-Fi bridge: let the health check stop the VM's bridge learning addresses on Wi-Fi, which otherwise cuts the VM off from this Mac"
+    run "$TARGET_DIR/scripts/wifi_bridge_sudoers.sh" install
 
     step "SSH: only this user, keys only (only when this session came in over SSH)"
     DROPIN=/etc/ssh/sshd_config.d/010-studio-assistant.conf

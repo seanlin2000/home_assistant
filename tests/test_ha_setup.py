@@ -46,10 +46,9 @@ def test_kokoro_speaks_with_its_fable_voice(monkeypatch: pytest.MonkeyPatch) -> 
     assert (args.tts, args.tts_language, args.tts_voice) == ("kokoro", "en_GB", "bm_fable")
 
 
-def test_piper_keeps_its_add_on_voice_and_us_english(monkeypatch: pytest.MonkeyPatch) -> None:
-    args = parsed(monkeypatch, "--tts", "piper")
-
-    assert (args.tts, args.tts_language, args.tts_voice) == ("piper", "en_US", None)
+def test_piper_is_no_longer_a_voice_the_pipeline_can_take(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(SystemExit):
+        parsed(monkeypatch, "--tts", "piper")
 
 
 def test_a_named_voice_and_language_override_the_engine_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,13 +79,8 @@ def test_the_speech_entity_is_the_one_the_recorded_entry_made_whatever_its_name(
     assert entity_of_config_entry(STUDIO_REGISTRY, "stt", "speech-entry") == "stt.qwen3_asr"
 
 
-@pytest.mark.parametrize("engine", ha_setup.MAC_VOICE_ENGINES)
-def test_either_mac_engine_speaks_through_the_voice_ports_entry(engine: str) -> None:
-    assert ha_setup.text_to_speech_entity(STUDIO_REGISTRY, engine, "voice-entry") == "tts.omnivoice"
-
-
-def test_piper_is_still_found_by_its_name() -> None:
-    assert ha_setup.text_to_speech_entity(STUDIO_REGISTRY, "piper", "voice-entry") == "tts.piper"
+def test_the_voice_entity_is_the_one_the_voice_port_s_entry_made_whichever_engine_answers() -> None:
+    assert entity_of_config_entry(STUDIO_REGISTRY, "tts", "voice-entry") == "tts.omnivoice"
 
 
 @pytest.mark.parametrize("recorded_entry", [None, "an-entry-that-was-removed"])
@@ -212,11 +206,11 @@ def test_a_rerun_keeps_the_recorded_pair_and_removes_the_duplicates(monkeypatch:
     run_integrations(monkeypatch, tmp_path, ha, saved)
 
     assert ha.created == []
-    assert ha.removed == ["speech-1", "speech-2", "voice-1", "voice-2"]
+    assert ha.removed == ["speech-1", "speech-2", "voice-1", "voice-2", "piper", "wake"]
 
 
 def test_a_rerun_with_one_recorded_pair_changes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    entries = [entry for entry in THREE_RUNS_ENTRIES if entry["entry_id"] in ("piper", "wake", "speech-3", "voice-3")]
+    entries = [entry for entry in THREE_RUNS_ENTRIES if entry["entry_id"] in ("speech-3", "voice-3")]
     ha = RecordingHomeAssistant(entries, THREE_RUNS_REGISTRY)
     saved = {"HA_WYOMING_WHISPER_ENTRY": "speech-3", "HA_WYOMING_KOKORO_ENTRY": "voice-3", "HA_WYOMING_HOST": MAC_IP}
 
@@ -226,18 +220,18 @@ def test_a_rerun_with_one_recorded_pair_changes_nothing(monkeypatch: pytest.Monk
     assert (after["HA_WYOMING_WHISPER_ENTRY"], after["HA_WYOMING_KOKORO_ENTRY"]) == ("speech-3", "voice-3")
 
 
-def test_lost_entry_ids_leave_one_new_pair_and_the_add_ons_alone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_lost_entry_ids_leave_one_new_pair(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     ha = RecordingHomeAssistant(THREE_RUNS_ENTRIES, THREE_RUNS_REGISTRY)
 
     after = run_integrations(monkeypatch, tmp_path, ha, {})
 
-    assert ha.removed == ["speech-1", "speech-2", "speech-3", "voice-1", "voice-2", "voice-3"]
+    assert ha.removed == ["speech-1", "speech-2", "speech-3", "voice-1", "voice-2", "voice-3", "piper", "wake"]
     assert [(flow["host"], flow["port"]) for flow in ha.created] == [(MAC_IP, 10300), (MAC_IP, ha_setup.WYOMING_SERVICES[ha_setup.VOICE_SERVICE].port)]
     assert (after["HA_WYOMING_WHISPER_ENTRY"], after["HA_WYOMING_HOST"]) == ("new-10300", MAC_IP)
 
 
 def test_entries_made_for_another_address_are_replaced(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    entries = [entry for entry in THREE_RUNS_ENTRIES if entry["entry_id"] in ("piper", "wake", "speech-1", "voice-1")]
+    entries = [entry for entry in THREE_RUNS_ENTRIES if entry["entry_id"] in ("speech-1", "voice-1")]
     ha = RecordingHomeAssistant(entries, THREE_RUNS_REGISTRY)
     saved = {"HA_WYOMING_WHISPER_ENTRY": "speech-1", "HA_WYOMING_KOKORO_ENTRY": "voice-1", "HA_WYOMING_HOST": "192.168.1.162"}
 
@@ -245,6 +239,55 @@ def test_entries_made_for_another_address_are_replaced(monkeypatch: pytest.Monke
 
     assert ha.removed == ["speech-1", "voice-1"]
     assert len(ha.created) == 2
+
+
+def test_the_add_ons_wyoming_entries_go_and_the_mac_s_stay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """On the Studio, 2026-12-04: Piper and openWakeWord stopped, their entries retrying and looking their names up on Wi-Fi every second."""
+    entries = [entry for entry in THREE_RUNS_ENTRIES if entry["entry_id"] in ("piper", "wake", "speech-3", "voice-3")]
+    ha = RecordingHomeAssistant(entries, THREE_RUNS_REGISTRY)
+    saved = {"HA_WYOMING_WHISPER_ENTRY": "speech-3", "HA_WYOMING_KOKORO_ENTRY": "voice-3", "HA_WYOMING_HOST": MAC_IP}
+
+    run_integrations(monkeypatch, tmp_path, ha, saved)
+
+    assert (ha.created, ha.removed) == ([], ["piper", "wake"])
+
+
+class AddonHomeAssistant:
+    """Answers the Supervisor about each add-on from a fixed table of versions and states, and records every call that changes one."""
+
+    def __init__(self, installed: dict[str, str]) -> None:
+        self.installed = installed  # slug -> state, for the add-ons already installed
+        self.changes: list[tuple[str, object]] = []
+
+    async def supervisor(self, method: str, endpoint: str, data: dict[str, object] | None = None) -> dict[str, object]:
+        slug = endpoint.split("/")[2]
+        if method == "get":
+            state = self.installed.get(slug)
+            return {"version": "1.0" if state else None, "state": state or "unknown", "options": {}}
+        self.changes.append((endpoint, data))
+        return {}
+
+
+def test_openwakeword_is_left_stopped_at_boot_and_piper_is_uninstalled() -> None:
+    ha = AddonHomeAssistant({"core_openwakeword": "stopped", "core_piper": "stopped"})
+
+    asyncio.run(ha_setup.leave_addon_stopped(ha, "core_openwakeword"))
+    asyncio.run(ha_setup.uninstall_addon(ha, "core_piper"))
+
+    assert ha.changes == [("/addons/core_openwakeword/options", {"boot": "manual"}), ("/addons/core_piper/uninstall", None)]
+
+
+def test_an_add_on_already_gone_is_not_uninstalled_again() -> None:
+    ha = AddonHomeAssistant({})
+
+    asyncio.run(ha_setup.uninstall_addon(ha, "core_piper"))
+
+    assert ha.changes == []
+
+
+def test_piper_is_no_longer_installed_and_openwakeword_is_installed_but_never_started() -> None:
+    assert "core_piper" not in ha_setup.ADDONS and "core_piper" in ha_setup.RETIRED_ADDONS
+    assert set(ha_setup.ADDONS_LEFT_STOPPED) <= set(ha_setup.ADDONS)
 
 
 class MusicHomeAssistant:

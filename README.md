@@ -15,7 +15,7 @@ Phase 2 (proof of concept) is running. Benchmark passes 1 to 5 are complete (`be
                                                  │                       │ tool call
                                                  │                 assistant_mcp, the tool server ──▶ the web
                                                  │                 (web search, calculator, and every other tool package)
-                                                 └──▶ Kokoro / Piper ──▶ puck speaker
+                                                 └──▶ OmniVoice / Kokoro ──▶ puck speaker
   Music Assistant + Spotify ──▶ Sonos
 ```
 

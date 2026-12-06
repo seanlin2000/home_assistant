@@ -2,11 +2,12 @@
 
 Steps (each is skipped when already done, so the script can be re-run):
   1. onboarding: create the owner account, finish the onboarding wizard, mint a long-lived token (saved to .env as HA_TOKEN)
-  2. add-ons: Samba (for deploys), Piper (the alternative text to speech), Music Assistant, ESPHome (for the puck), openWakeWord (optional server-side wake word)
+  2. add-ons: Samba (for deploys), Music Assistant, ESPHome (for the puck), and openWakeWord installed but left stopped (a server-side wake word
+     kept for later); Piper is uninstalled
   3. integrations: Wyoming entries for this Mac's speech to text (Qwen3-ASR) and voice (OmniVoice or Kokoro, config/voice.toml), replacing ones that
-     point at another Mac; confirm the discovered Piper add-on, and point studio_assistant at the harness
+     point at another Mac; remove the Wyoming entries add-ons made, confirm the other discovered add-ons, and point studio_assistant at the harness
   4. pipeline: an Assist pipeline "Jarvis" using the entities of those two entries and studio_assistant, set as preferred; the voice is OmniVoice's
-     JARVIS or Kokoro's Fable, after config/voice.toml's engine (--tts piper for Piper)
+     JARVIS or Kokoro's Fable, after config/voice.toml's engine
   5. weather: copy the home location, time zone, and units into .env for the weather_forecast tool, and hide every weather entity from Assist so
      Home Assistant's built-in weather intent finds nothing to answer with and every weather question reaches studio_assistant
   6. music: the automations that duck the Sonos while Jarvis listens or speaks and play a podcast's latest episode, and Assist sees only the
@@ -26,7 +27,6 @@ import asyncio
 import json
 import os
 import secrets
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -40,6 +40,7 @@ from music.entities import MusicEntities, music_entities, other_music_assistant_
 from music.settings import load_music_settings
 from ops.ha_client import HomeAssistant, entity_id, entity_of_config_entry, wait_for_api
 from serving.settings import read_api_key
+from utils.network_utils import read_network_identity
 from voice_server.settings import load_voice_settings
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -50,13 +51,16 @@ WYOMING_HOST_KEY = "HA_WYOMING_HOST"
 STEPS = ("onboarding", "addons", "integrations", "pipeline", "weather", "music")
 ADDONS = {
     "core_samba": {"options": None},  # options are filled in at runtime with the generated password
-    "core_piper": {
-        "options": {"voice": "en_US-lessac-medium", "speaker": 0, "length_scale": 1, "noise_scale": 0.667, "noise_w": 0.333, "max_piper_procs": 1, "update_voices": True, "streaming": True}
-    },
     "d5369777_music_assistant": {"options": {"log_level": "info"}},
     "5c53de3b_esphome": {"options": None},
     "core_openwakeword": {"options": {"threshold": 0.5, "trigger_level": 1}},
 }
+# Installed and configured, but not started and not started at boot. A stopped Wyoming add-on leaves Home Assistant retrying its entry, and every
+# retry looks the add-on's name up on the home network (LLMNR), multicast that Wi-Fi echoes back into the VM's bridge (ops/wifi_bridge.py), so the
+# integrations step removes the entry too. The puck hears the wake word itself; openWakeWord is kept for a server-side wake word later.
+ADDONS_LEFT_STOPPED = ("core_openwakeword",)
+# Uninstalled: Piper was the alternative voice, and the Mac's voice port (OmniVoice or Kokoro) replaced it.
+RETIRED_ADDONS = ("core_piper",)
 # The "whisper" key names the entry for the speech-to-text port (Qwen3-ASR answers there now) and the "kokoro" key the entry for the voice's port,
 # whichever engine (OmniVoice or Kokoro, config/voice.toml) answers there; the keys stay so the entry ids recorded under HA_WYOMING_WHISPER_ENTRY and
 # HA_WYOMING_KOKORO_ENTRY keep matching.
@@ -75,12 +79,10 @@ WYOMING_SERVICES = {
     VOICE_SERVICE: WyomingService("The voice on the Mac", load_voice_settings().voice.port, "tts"),
 }
 PIPELINE_NAME = "Jarvis"
-# The engines that answer on the Mac's voice port; the pipeline's voice entity is that port's Wyoming entry, whichever of them config/voice.toml runs.
-MAC_VOICE_ENGINES = ("omnivoice", "kokoro")
 # The language and voice each text-to-speech engine is given when none is named. Every engine advertises region codes (en_US, en_GB); a bare "en" is
-# rejected at run time with tts-not-supported. JARVIS and Kokoro's Fable are British voices, so they need en_GB. Piper's voice is set on its add-on
-# (ADDONS).
-TTS_DEFAULTS = {"omnivoice": ("en_GB", "jarvis"), "kokoro": ("en_GB", "bm_fable"), "piper": ("en_US", None)}
+# rejected at run time with tts-not-supported. JARVIS and Kokoro's Fable are British voices, so they need en_GB. Both answer on the Mac's voice port,
+# so the pipeline's voice entity is that port's Wyoming entry whichever of them config/voice.toml runs.
+TTS_DEFAULTS = {"omnivoice": ("en_GB", "jarvis"), "kokoro": ("en_GB", "bm_fable")}
 
 
 def env_value(name: str, generate: bool = False) -> str:
@@ -180,6 +182,12 @@ async def addons(ha: HomeAssistant, args: argparse.Namespace) -> None:
     }
     for slug, spec in ADDONS.items():
         await install_addon(ha, slug, spec["options"])
+        if slug in ADDONS_LEFT_STOPPED:
+            await leave_addon_stopped(ha, slug)
+        else:
+            await keep_addon_running(ha, slug)
+    for slug in RETIRED_ADDONS:
+        await uninstall_addon(ha, slug)
 
 
 async def install_addon(ha: HomeAssistant, slug: str, options: dict[str, Any] | None) -> None:
@@ -198,6 +206,10 @@ async def install_addon(ha: HomeAssistant, slug: str, options: dict[str, Any] | 
         # Merge over the add-on's own defaults: add-ons add required options over time (Samba gained network_discovery) and a partial payload is rejected.
         current = (await ha.supervisor("get", f"/addons/{slug}/info")).get("options") or {}
         await ha.supervisor("post", f"/addons/{slug}/options", {"options": {**current, **options}})
+
+
+async def keep_addon_running(ha: HomeAssistant, slug: str) -> None:
+    info = await ha.supervisor("get", f"/addons/{slug}/info")
     if info["state"] != "started":
         try:
             await ha.supervisor("post", f"/addons/{slug}/start")
@@ -205,6 +217,20 @@ async def install_addon(ha: HomeAssistant, slug: str, options: dict[str, Any] | 
             print(f"addons: start call for {slug} returned {error}; waiting for it to come up")
         await wait_for_addon(ha, slug, state="started")
     await ha.supervisor("post", f"/addons/{slug}/options", {"boot": "auto", "watchdog": True})
+
+
+async def leave_addon_stopped(ha: HomeAssistant, slug: str) -> None:
+    """Boot set to manual, so it stays stopped after the VM restarts; one already running, started by hand, is left running."""
+    await ha.supervisor("post", f"/addons/{slug}/options", {"boot": "manual"})
+    print(f"addons: {slug} installed and left stopped")
+
+
+async def uninstall_addon(ha: HomeAssistant, slug: str) -> None:
+    info = await ha.supervisor("get", f"/addons/{slug}/info")
+    if info["version"] is None:
+        return
+    await ha.supervisor("post", f"/addons/{slug}/uninstall")
+    print(f"addons: uninstalled {slug}")
 
 
 async def wait_for_addon(ha: HomeAssistant, slug: str, timeout_seconds: int = 900, state: str | None = None) -> dict[str, Any]:
@@ -238,6 +264,9 @@ async def integrations(ha: HomeAssistant, args: argparse.Namespace) -> None:
         created = await run_flow(ha, "wyoming", {"host": args.mac_ip, "port": service.port}, service.label)
         save_env(env_key, created["result"]["entry_id"])
     save_env(WYOMING_HOST_KEY, args.mac_ip)
+    for addon_entry_id in addon_wyoming_entry_ids(entries):
+        await ha.delete(f"/api/config/config_entries/entry/{addon_entry_id}")
+        print(f"integrations: removed the wyoming entry {addon_entry_id}, made by an add-on the pipeline does not use")
     await confirm_discovered_flows(ha)
     await point_studio_assistant_at_harness(ha, entries, harness_settings(args.mac_ip))
 
@@ -263,17 +292,16 @@ def mac_wyoming_entry_ids(entries: list[dict[str, Any]], registry: list[dict[str
     return sorted(made_by_flow & owners)
 
 
+def addon_wyoming_entry_ids(entries: list[dict[str, Any]]) -> list[str]:
+    """The Wyoming entries add-ons made (Piper's, openWakeWord's), which the pipeline does not use and which retry while their add-on is stopped."""
+    return sorted(entry["entry_id"] for entry in entries if entry["domain"] == "wyoming" and entry["source"] == "hassio")
+
+
 async def remove_extra_wyoming_entry(ha: HomeAssistant, entry_id: str, kept_id: str | None) -> None:
     if entry_id == kept_id:
         return
     await ha.delete(f"/api/config/config_entries/entry/{entry_id}")
     print(f"integrations: removed the wyoming entry {entry_id}, a duplicate or one for another address")
-
-
-def this_mac_address() -> str:
-    """This Mac's LAN address, from the same lookup scripts/services.sh uses for the harness's allowed hosts; empty when it cannot be read."""
-    lookup = subprocess.run([str(PROJECT / "scripts" / "network_identity.sh"), "address"], capture_output=True, text=True, check=False)
-    return lookup.stdout.strip()
 
 
 def harness_settings(mac_ip: str) -> dict[str, str]:
@@ -304,10 +332,11 @@ async def run_flow(ha: HomeAssistant, handler: str, user_input: dict[str, Any], 
 
 
 async def confirm_discovered_flows(ha: HomeAssistant) -> None:
-    """Add-ons such as Piper and Music Assistant announce themselves; their flows only need a confirmation click."""
+    """Add-ons such as Music Assistant announce themselves; their flows only need a confirmation click. A Wyoming add-on's is left unconfirmed, since
+    the integrations step removes the entries those make."""
     # Flows in progress are only listed over the websocket; REST answers 405 to GET on the flow collection.
     for flow in await ha.ws({"type": "config_entries/flow/progress"}):
-        if flow.get("context", {}).get("source") != "hassio":
+        if flow.get("context", {}).get("source") != "hassio" or flow["handler"] == "wyoming":
             continue
         result = await ha.post(f"/api/config/config_entries/flow/{flow['flow_id']}", {})
         print(f"integrations: confirmed discovered {flow['handler']} -> {result.get('type')}")
@@ -323,7 +352,7 @@ async def pipeline(ha: HomeAssistant, args: argparse.Namespace) -> None:
     # Read now, not at start-up: the integrations step of this same run may have just recorded new entries.
     saved = dotenv_values(ENV_PATH)
     stt = entity_of_config_entry(registry, "stt", saved.get(wyoming_entry_env_key(SPEECH_SERVICE)))
-    tts = text_to_speech_entity(registry, args.tts, saved.get(wyoming_entry_env_key(VOICE_SERVICE)))
+    tts = entity_of_config_entry(registry, "tts", saved.get(wyoming_entry_env_key(VOICE_SERVICE)))
     agent = entity_id(registry, "conversation", "studio_assistant", "")
     payload = pipeline_payload(stt, agent, TextToSpeech(tts, args.tts_language, args.tts_voice))
     if existing:
@@ -334,13 +363,6 @@ async def pipeline(ha: HomeAssistant, args: argparse.Namespace) -> None:
         pipeline_id = created["id"]
     await ha.ws({"type": "assist_pipeline/pipeline/set_preferred", "pipeline_id": pipeline_id})
     print(f"pipeline: '{PIPELINE_NAME}' uses {stt} -> {agent} -> {tts} ({args.tts_language}, voice {args.tts_voice or 'the engine default'}) (preferred)")
-
-
-def text_to_speech_entity(registry: list[dict[str, Any]], engine: str, voice_entry_id: str | None) -> str:
-    """The Mac's voice is the entity of the voice port's entry, whichever engine answers there; Piper's add-on entity still carries its name."""
-    if engine in MAC_VOICE_ENGINES:
-        return entity_of_config_entry(registry, "tts", voice_entry_id)
-    return entity_id(registry, "tts", "wyoming", engine)
 
 
 class TextToSpeech(NamedTuple):
@@ -450,7 +472,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--host", default=os.environ.get("HA_HOST"), help="Home Assistant address (VM IP or homeassistant.local)")
     parser.add_argument(
         "--mac-ip",
-        default=os.environ.get("MAC_LAN_IP") or this_mac_address(),
+        default=os.environ.get("MAC_LAN_IP") or read_network_identity("address"),
         help="LAN address of the Mac where speech to text, the voice, and the harness listen (default: this Mac's, from scripts/network_identity.sh)",
     )
     parser.add_argument(
@@ -459,8 +481,8 @@ def parse_args() -> argparse.Namespace:
         choices=sorted(TTS_DEFAULTS),
         help="the engine whose defaults the pipeline's voice takes; omnivoice and kokoro both mean the Mac's voice port (default: config/voice.toml's engine)",
     )
-    parser.add_argument("--tts-voice", help="the voice the pipeline asks for (default: jarvis for OmniVoice, bm_fable for Kokoro, the add-on's voice for Piper)")
-    parser.add_argument("--tts-language", help="the text-to-speech language, a region code such as en_US (default: en_GB for OmniVoice and Kokoro, en_US for Piper)")
+    parser.add_argument("--tts-voice", help="the voice the pipeline asks for (default: jarvis for OmniVoice, bm_fable for Kokoro)")
+    parser.add_argument("--tts-language", help="the text-to-speech language, a region code such as en_US (default: en_GB for OmniVoice and Kokoro)")
     parser.add_argument("--only", action="append", choices=STEPS, help="run only these steps")
     parser.add_argument("--latitude", type=float, default=40.7484)
     parser.add_argument("--longitude", type=float, default=-73.9857)
