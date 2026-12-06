@@ -147,3 +147,7 @@ marks_untrusted = true                      # arrival times are numbers, but MTA
 [tools.stock_quote]
 tier = "read_public"
 marks_untrusted = true                      # prices are numbers, but a name found through Finnhub's search is listing text (design doc v2/16 section 3.8)
+
+[tools.price_tracking]
+tier = "read_private"                       # what the user shops for and where they travel
+marks_untrusted = true                      # Amazon titles are written by sellers, hotel names read from Google (design doc v2/18 section 3.6)

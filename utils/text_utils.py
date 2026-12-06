@@ -1,10 +1,11 @@
 """Word-budget helpers shared by the page reader, the Wikipedia tool, and the sports tools, the spoken dates and times of the listings, subway, and stock
-tools, and the hidden characters stripped from tool output and from newsletters."""
+tools, the spoken prices of the stock and price tracking tools, and the hidden characters stripped from tool output and from newsletters."""
 
 import re
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+CENTS_BELOW_DOLLARS = 100.0  # "$11.37", not "$11" beside a 52-week low of "$11"; from $100 up, whole dollars
 # Zero-width characters, bidirectional controls, and Unicode tag characters: invisible on screen, read by the model.
 HIDDEN_CHARACTERS = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿\U000e0000-\U000e007f]")
 
@@ -47,3 +48,7 @@ def spoken_month_day(day: date, today: date) -> str:
 def spoken_time(moment: datetime, zone: ZoneInfo) -> str:
     """ "5:09 PM", on the clock of the place the answer is about."""
     return f"{moment.astimezone(zone):%-I:%M %p}"
+
+
+def spoken_price(dollars: float) -> str:
+    return f"${dollars:,.2f}" if dollars < CENTS_BELOW_DOLLARS else f"${dollars:,.0f}"
