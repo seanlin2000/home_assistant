@@ -1,0 +1,56 @@
+# TriviaBench's search table: the search package and the calculator tools, with production's rules for them (config/tools.toml). A harness started
+# with ASSISTANT_TOOLS_TABLE pointing here offers search_and_read, wikipedia_lookup and the calculator (web_search stays hidden and fetch_page appears
+# only for a question that names an address, as in production), so a search run measures the search tools without the other tools in the way.
+
+[limits]
+max_string_argument_chars = 300
+
+[tools.search_and_read]
+tier = "read_public"
+marks_untrusted = true
+
+[tools.web_search]
+tier = "read_public"
+marks_untrusted = true
+offer = "never"                             # search_and_read searches and reads in one call; offering both doubled Qwen's calls (v3, 2026-11-12)
+
+[tools.fetch_page]
+tier = "read_public"
+marks_untrusted = true
+offer = "when_the_user_gives_an_address"    # otherwise search_and_read has already read the pages worth reading
+
+[tools.wikipedia_lookup]
+tier = "read_public"
+marks_untrusted = true
+
+[tools.calculate]
+tier = "local"
+marks_untrusted = false
+
+[tools.percent]
+tier = "local"
+marks_untrusted = false
+
+[tools.convert]
+tier = "local"
+marks_untrusted = false
+
+[tools.growth_schedule]
+tier = "local"
+marks_untrusted = false
+
+[tools.energy_cost]
+tier = "local"
+marks_untrusted = false
+
+[tools.loan_payment]
+tier = "local"
+marks_untrusted = false
+
+[tools.break_even]
+tier = "local"
+marks_untrusted = false
+
+[tools.date_math]
+tier = "local"
+marks_untrusted = false

@@ -25,12 +25,15 @@ from benchmark.triviabench.records import TriviaQuestion, TriviaResult, TriviaSe
 
 TRIVIA_SET_PATH = Path("benchmark/triviabench/questions.yaml")
 NO_SEARCH_TOOLS_TABLE_PATH = Path("benchmark/triviabench/no_search_tools.toml")
+SEARCH_TOOLS_TABLE_PATH = Path("benchmark/triviabench/search_tools.toml")
 RUN_META_FILE = "run_meta.json"
 console = Console()
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run TriviaBench through the harness service.")
+    parser = argparse.ArgumentParser(
+        description=f"Run TriviaBench through the harness service. For a search run, start the harness with {TOOLS_TABLE_VARIABLE}={SEARCH_TOOLS_TABLE_PATH} so it offers only the search and calculator tools."
+    )
     parser.add_argument("--size", choices=[size.value for size in TriviaSize], default=TriviaSize.XS.value, help="xs: 100 questions; s: 1,000 questions (xs included)")
     parser.add_argument("--candidate", required=True, help="a harness candidate key from benchmark/config.yaml; the harness must be serving its model")
     parser.add_argument("--run", required=True, help="results folder name under benchmark/results; TriviaBench writes into its triviabench/ subfolder")
