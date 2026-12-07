@@ -1,0 +1,37 @@
+# TriviaBench's no-search table: the calculator tools only, with production's rules for them (config/tools.toml). A harness started with
+# ASSISTANT_TOOLS_TABLE pointing here offers the model nothing else, so `triviabench-run --no-search` measures what the model knows.
+
+[limits]
+max_string_argument_chars = 300
+
+[tools.calculate]
+tier = "local"
+marks_untrusted = false
+
+[tools.percent]
+tier = "local"
+marks_untrusted = false
+
+[tools.convert]
+tier = "local"
+marks_untrusted = false
+
+[tools.growth_schedule]
+tier = "local"
+marks_untrusted = false
+
+[tools.energy_cost]
+tier = "local"
+marks_untrusted = false
+
+[tools.loan_payment]
+tier = "local"
+marks_untrusted = false
+
+[tools.break_even]
+tier = "local"
+marks_untrusted = false
+
+[tools.date_math]
+tier = "local"
+marks_untrusted = false
