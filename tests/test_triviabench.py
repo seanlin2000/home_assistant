@@ -8,12 +8,22 @@ import httpx
 import pytest
 
 from assistant_core.converse_protocol import ConverseRequest
-from assistant_core.models import AgentEvent, Done, Message, Role, ToolCall, ToolCallRecord, Transcript
+from assistant_core.models import CALCULATOR_TOOL_NAMES, SEARCH_TOOL_NAMES, AgentEvent, Done, Message, Role, ToolCall, ToolCallRecord, Transcript
+from assistant_core.tool_guards import load_tool_table
 from benchmark.records import Candidate, append_jsonl
 from benchmark.triviabench.grading import Match, grade_answer, normalize_answer
 from benchmark.triviabench.records import Difficulty, Era, Topic, TriviaQuestion, TriviaResult, TriviaSize, load_reference_answers, load_trivia_set
 from benchmark.triviabench.report import REFERENCE_PATH, grade_candidate, render_report
-from benchmark.triviabench.run import TRIVIA_SET_PATH, ask_question, harness_candidate, pending_questions
+from benchmark.triviabench.run import (
+    NO_SEARCH_TOOLS_TABLE_PATH,
+    SEARCH_TOOLS_TABLE_PATH,
+    TRIVIA_SET_PATH,
+    ask_question,
+    harness_candidate,
+    pending_questions,
+    refuse_a_second_wording,
+    write_run_metadata,
+)
 
 TRIVIA_SET = load_trivia_set(TRIVIA_SET_PATH)
 HARNESS_CANDIDATE = Candidate(key="small-harness", label="Small model through the harness", provider="harness", model="small")
@@ -117,6 +127,27 @@ def test_spoken_question_carries_the_search_instruction() -> None:
     assert TRIVIA_SET.spoken_question(trivia_question()).endswith(TRIVIA_SET.search_instruction)
 
 
+def test_no_search_question_is_the_bare_question() -> None:
+    assert TRIVIA_SET.without_search_instruction().spoken_question(trivia_question()) == trivia_question().question
+
+
+def test_no_search_table_offers_only_the_calculator_tools() -> None:
+    assert set(load_tool_table(NO_SEARCH_TOOLS_TABLE_PATH).tools) == CALCULATOR_TOOL_NAMES
+
+
+def test_search_table_offers_the_search_and_calculator_tools_with_production_rules() -> None:
+    table = load_tool_table(SEARCH_TOOLS_TABLE_PATH)
+    assert set(table.tools) == SEARCH_TOOL_NAMES | CALCULATOR_TOOL_NAMES
+    assert all(rule == load_tool_table().tools[name] for name, rule in table.tools.items())
+
+
+def test_a_run_keeps_one_wording(tmp_path: Path) -> None:
+    write_run_metadata(tmp_path, TRIVIA_SET)
+    refuse_a_second_wording(tmp_path, TRIVIA_SET)
+    with pytest.raises(SystemExit):
+        refuse_a_second_wording(tmp_path, TRIVIA_SET.without_search_instruction())
+
+
 def test_only_harness_candidates_can_run() -> None:
     with pytest.raises(SystemExit):
         harness_candidate(HARNESS_CANDIDATE.model_copy(update={"provider": "ollama"}))
@@ -178,3 +209,11 @@ def test_report_renders_every_section_for_a_partial_run() -> None:
     for heading in ("## Summary", "## By topic", "## By era", "## By difficulty"):
         assert heading in report
     assert "| small-harness | 1 | 1 | 100.0% |" in report
+
+
+def test_no_search_report_says_the_questions_were_asked_as_written() -> None:
+    questions = TRIVIA_SET.of_size(TriviaSize.XS)
+    grades = grade_candidate("small-harness", [answered(questions[0].id, questions[0].answers[0], [])], questions)
+    report = render_report("test_run", TriviaSize.XS, TRIVIA_SET.without_search_instruction(), questions, [grades])
+    assert "as written, with no search instruction" in report
+    assert TRIVIA_SET.search_instruction not in report

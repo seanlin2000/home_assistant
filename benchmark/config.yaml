@@ -77,6 +77,11 @@ candidates:
     provider: harness
     model: gemma-4-e4b
     think: false
+  - key: qwen3.8-flash-next-harness
+    label: Qwen 3.8 Flash Next, GSQ-RCO IQ3_XXS, through the harness service (production's settings, thinking medium)
+    provider: harness
+    model: qwen3.8-flash-next
+    think: medium
   - key: qwen3.5-9b
     label: Qwen 3.5 9B, Q4_K_M
     provider: ollama

@@ -1,7 +1,8 @@
 """Ask every TriviaBench question through the harness service, the way Home Assistant asks it, and write one JSONL file per candidate.
 
 Each question carries the set's search instruction, so the run measures the model with its search tools: the point is to see how far the search
-tool server can lift a small local model, not what the model remembers. Results append as they arrive, so an interrupted run resumes where it stopped.
+tool server can lift a small local model, not what the model remembers. --no-search asks the bare question of a harness that offers only the calculator
+tools, which measures what the model remembers, the baseline the search runs lift. Results append as they arrive, so an interrupted run resumes where it stopped.
 """
 
 import argparse
@@ -17,20 +18,31 @@ from rich.console import Console
 
 from assistant_core.harness_client import HarnessClient
 from assistant_core.models import Message, Role
+from assistant_core.tool_guards import TOOLS_TABLE_VARIABLE
 from benchmark.records import Candidate, append_jsonl, load_config, read_jsonl
 from benchmark.run import CONFIG_PATH, harness_client, harness_exchange, run_command
 from benchmark.triviabench.records import TriviaQuestion, TriviaResult, TriviaSet, TriviaSize, load_trivia_set
 
 TRIVIA_SET_PATH = Path("benchmark/triviabench/questions.yaml")
+NO_SEARCH_TOOLS_TABLE_PATH = Path("benchmark/triviabench/no_search_tools.toml")
+SEARCH_TOOLS_TABLE_PATH = Path("benchmark/triviabench/search_tools.toml")
+RUN_META_FILE = "run_meta.json"
 console = Console()
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run TriviaBench through the harness service.")
+    parser = argparse.ArgumentParser(
+        description=f"Run TriviaBench through the harness service. For a search run, start the harness with {TOOLS_TABLE_VARIABLE}={SEARCH_TOOLS_TABLE_PATH} so it offers only the search and calculator tools."
+    )
     parser.add_argument("--size", choices=[size.value for size in TriviaSize], default=TriviaSize.XS.value, help="xs: 100 questions; s: 1,000 questions (xs included)")
     parser.add_argument("--candidate", required=True, help="a harness candidate key from benchmark/config.yaml; the harness must be serving its model")
     parser.add_argument("--run", required=True, help="results folder name under benchmark/results; TriviaBench writes into its triviabench/ subfolder")
     parser.add_argument("--force", action="store_true", help="discard this candidate's earlier results in the run and ask every question again")
+    parser.add_argument(
+        "--no-search",
+        action="store_true",
+        help=f"ask each question as written, without the search instruction; start the harness with {TOOLS_TABLE_VARIABLE}={NO_SEARCH_TOOLS_TABLE_PATH} so it offers only the calculator tools",
+    )
     return parser.parse_args()
 
 
@@ -45,7 +57,10 @@ async def main_async(args: argparse.Namespace) -> None:
     config = load_config(CONFIG_PATH)
     candidate = harness_candidate(config.candidate(args.candidate))
     trivia_set = load_trivia_set(TRIVIA_SET_PATH)
+    if args.no_search:
+        trivia_set = trivia_set.without_search_instruction()
     output_dir = Path(config.services.results_dir) / args.run / "triviabench"
+    refuse_a_second_wording(output_dir, trivia_set)
     output_path = output_dir / f"{candidate.key}.jsonl"
     pending = pending_questions(trivia_set.of_size(TriviaSize(args.size)), output_path, args.force)
     write_run_metadata(output_dir, trivia_set)
@@ -71,10 +86,23 @@ def pending_questions(questions: list[TriviaQuestion], output_path: Path, force:
     return [question for question in questions if question.id not in answered_ids]
 
 
+def refuse_a_second_wording(output_dir: Path, trivia_set: TriviaSet) -> None:
+    """A run folder holds one wording, so its report says how every answer in it was asked: searching and no-search passes go in separate runs."""
+    asked_with = run_search_instruction(output_dir)
+    if asked_with is not None and asked_with != trivia_set.search_instruction:
+        raise SystemExit(f"{output_dir} was asked with the search instruction {asked_with!r}, not {trivia_set.search_instruction!r}; pick a new --run")
+
+
+def run_search_instruction(output_dir: Path) -> str | None:
+    """The search instruction a run's questions were asked with, or None for a run not started yet."""
+    meta_path = output_dir / RUN_META_FILE
+    return json.loads(meta_path.read_text())["search_instruction"] if meta_path.exists() else None
+
+
 def write_run_metadata(output_dir: Path, trivia_set: TriviaSet) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     metadata = {"question_set_version": trivia_set.version, "search_instruction": trivia_set.search_instruction, "git_commit": run_command(["git", "rev-parse", "--short", "HEAD"])}
-    (output_dir / "run_meta.json").write_text(json.dumps(metadata, indent=2))
+    (output_dir / RUN_META_FILE).write_text(json.dumps(metadata, indent=2))
 
 
 async def healthy_harness_client(candidate: Candidate) -> HarnessClient:

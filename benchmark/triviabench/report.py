@@ -11,7 +11,7 @@ from benchmark.records import load_config, read_jsonl
 from benchmark.run import CONFIG_PATH
 from benchmark.triviabench.grading import Match, grade_answer
 from benchmark.triviabench.records import Difficulty, Era, Topic, TriviaQuestion, TriviaResult, TriviaSet, TriviaSize, load_reference_answers, load_trivia_set
-from benchmark.triviabench.run import TRIVIA_SET_PATH
+from benchmark.triviabench.run import TRIVIA_SET_PATH, run_search_instruction
 
 REFERENCE_PATH = Path("benchmark/triviabench/reference/claude-opus-5-5.yaml")
 REFERENCE_KEY = "claude-opus-5-5-closed-book"
@@ -69,16 +69,21 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    trivia_set = load_trivia_set(TRIVIA_SET_PATH)
+    results_dir = Path(load_config(CONFIG_PATH).services.results_dir) / args.run / "triviabench"
+    trivia_set = trivia_set_as_asked(load_trivia_set(TRIVIA_SET_PATH), results_dir)
     size = TriviaSize(args.size)
     questions = trivia_set.of_size(size)
-    results_dir = Path(load_config(CONFIG_PATH).services.results_dir) / args.run / "triviabench"
     candidates = [grade_candidate(path.stem, read_jsonl(path, TriviaResult), questions) for path in sorted(results_dir.glob("*.jsonl"))]
     for candidate in candidates:
         (results_dir / f"misses_{size.value}_{candidate.label}.md").write_text(render_misses(candidate))
     report_path = results_dir / f"report_{size.value}.md"
     report_path.write_text(render_report(args.run, size, trivia_set, questions, candidates))
     print(f"wrote {report_path} and {len(candidates)} misses sheets")
+
+
+def trivia_set_as_asked(trivia_set: TriviaSet, results_dir: Path) -> TriviaSet:
+    asked_with = run_search_instruction(results_dir)
+    return trivia_set if asked_with is None else trivia_set.model_copy(update={"search_instruction": asked_with})
 
 
 def grade_candidate(label: str, results: list[TriviaResult], questions: list[TriviaQuestion]) -> CandidateGrades:
@@ -102,9 +107,8 @@ def render_report(run_name: str, size: TriviaSize, trivia_set: TriviaSet, questi
     reference, reviewed_accuracy = reference_grades(trivia_set, questions)
     sections = [
         f"# TriviaBench {size.value.upper()}: {run_name}",
-        f"{len(questions)} questions, set version {trivia_set.version}. Every question was asked through the harness with the instruction "
-        f'"{trivia_set.search_instruction}" appended. An answer is correct when it equals a TriviaQA alias or contains one as whole words '
-        "(spoken numbers read as digits; an alias the question itself contains only counts as an exact match).",
+        f"{len(questions)} questions, set version {trivia_set.version}. {how_questions_were_asked(trivia_set)} An answer is correct when it equals a TriviaQA alias "
+        "or contains one as whole words (spoken numbers read as digits; an alias the question itself contains only counts as an exact match).",
         render_summary_table(candidates, reference, reviewed_accuracy),
         render_breakdown("Topic", [(topic.value, lambda graded, topic=topic: graded.question.topic == topic) for topic in Topic], [*candidates, reference]),
         render_breakdown("Era", [(era.value, lambda graded, era=era: graded.question.era == era) for era in Era], [*candidates, reference]),
@@ -113,6 +117,12 @@ def render_report(run_name: str, size: TriviaSize, trivia_set: TriviaSet, questi
         ),
     ]
     return "\n\n".join(sections) + "\n"
+
+
+def how_questions_were_asked(trivia_set: TriviaSet) -> str:
+    if trivia_set.search_instruction:
+        return f'Every question was asked through the harness with the instruction "{trivia_set.search_instruction}" appended.'
+    return "Every question was asked through the harness as written, with no search instruction, of a harness offering only the calculator tools."
 
 
 def render_summary_table(candidates: list[CandidateGrades], reference: CandidateGrades, reviewed_accuracy: str) -> str:

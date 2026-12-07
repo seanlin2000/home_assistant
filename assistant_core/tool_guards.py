@@ -11,6 +11,7 @@ A refused call never reaches the tool server; the model reads one sentence sayin
 After a call, hidden characters are stripped, and the text of a tool written by strangers is wrapped in an <untrusted> block and marks the exchange.
 """
 
+import os
 import re
 import tomllib
 from enum import StrEnum
@@ -25,7 +26,10 @@ from assistant_core.models import Message, Role, ToolCall, ToolSpec
 from assistant_core.tools import ToolBox
 from utils.text_utils import HIDDEN_CHARACTERS
 
-TOOLS_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "tools.toml"
+DEFAULT_TOOLS_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "tools.toml"
+# A benchmark harness may run with a smaller table, such as TriviaBench's calculator-only one; production never sets this.
+TOOLS_TABLE_VARIABLE = "ASSISTANT_TOOLS_TABLE"
+TOOLS_CONFIG_PATH = Path(os.environ.get(TOOLS_TABLE_VARIABLE) or DEFAULT_TOOLS_CONFIG_PATH)
 FETCH_PAGE = "fetch_page"
 URL = re.compile(r"https?://[^\s<>\"')\]]+")
 WEB_ADDRESS = re.compile(r"https?://|\b[a-z0-9-]+\.[a-z]{2,}\b", re.IGNORECASE)  # a full address, or a site as said aloud: "nytimes.com"

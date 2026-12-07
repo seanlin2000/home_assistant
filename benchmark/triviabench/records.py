@@ -62,7 +62,7 @@ class TriviaQuestion(BaseModel):
 
 class TriviaSet(BaseModel):
     version: str
-    search_instruction: str  # appended to every question so the model searches instead of answering from memory
+    search_instruction: str  # appended to every question so the model searches instead of answering from memory; empty for a no-search run
     questions: list[TriviaQuestion]
 
     def of_size(self, size: TriviaSize) -> list[TriviaQuestion]:
@@ -71,8 +71,11 @@ class TriviaSet(BaseModel):
     def by_id(self, question_id: str) -> TriviaQuestion:
         return next(question for question in self.questions if question.id == question_id)
 
+    def without_search_instruction(self) -> "TriviaSet":
+        return self.model_copy(update={"search_instruction": ""})
+
     def spoken_question(self, question: TriviaQuestion) -> str:
-        return f"{question.question} {self.search_instruction}"
+        return f"{question.question} {self.search_instruction}".strip()
 
 
 def load_trivia_set(path: Path) -> TriviaSet:

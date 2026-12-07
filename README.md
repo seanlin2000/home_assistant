@@ -114,11 +114,15 @@ uv run python scripts/benchmark_llm.py --run version_5 # raw tokens per second p
 TriviaBench (`benchmark/triviabench/`) measures how far the search tools lift a local model on general knowledge: TriviaQA questions, balanced by topic, era,
 and difficulty, asked through the harness service with "Search the web before you answer." appended. XS is 100 questions, S is 1,000 (XS included). Answers
 are graded by TriviaQA alias matching, and each run writes a misses sheet with the queries the model ran. A closed-book Claude Opus 5.5 pass is the reference.
+`--no-search` asks the bare question instead, of a harness started with `ASSISTANT_TOOLS_TABLE=benchmark/triviabench/no_search_tools.toml`, which offers
+only the calculator tools; give it its own `--run`. A search run's harness started with `ASSISTANT_TOOLS_TABLE=benchmark/triviabench/search_tools.toml`
+offers the search tools and the calculator only, so the other tools do not get in the way.
 
 ```
 scripts/services.sh install                                                      # the harness, serving the model the candidate names
 uv run triviabench-run --size xs --candidate gemma4-e4b-harness --run trivia_1   # resumable; --force starts the candidate over
 uv run triviabench-report --run trivia_1 --size xs                               # report_xs.md and misses_xs_<candidate>.md
+uv run triviabench-run --size xs --candidate gemma4-e4b-harness --run trivia_1_no_search --no-search   # the harness started with the no-search table
 ```
 
 ## License
