@@ -115,7 +115,7 @@ function resultRow(item) {
     el(
       "div",
       { class: "music-actions" },
-      playButton(item),
+      sonosPlayButton(item),
       opens ? el("button", { type: "button", class: "button", onclick: () => openItem(item) }, opens) : null,
       el("button", { type: "button", class: "button", onclick: () => chooseItem(item) }, "Make a shortcut"),
     ),
@@ -130,7 +130,7 @@ function cover(item) {
 
 const itemText = (name, line) => el("div", { class: "music-item-text" }, el("div", { class: "music-item-name" }, name), el("div", { class: "music-item-line" }, line));
 
-function playButton(item, latestEpisode = false, label = "▶") {
+function sonosPlayButton(item, latestEpisode = false, label = "▶") {
   return el("button", { type: "button", class: "button", title: `Play ${item.name} on the Sonos`, onclick: (event) => play(event.currentTarget, item, latestEpisode) }, label);
 }
 
@@ -173,7 +173,7 @@ function openedPanel() {
     el(
       "div",
       { class: "music-actions" },
-      isPodcast ? null : playButton(item, false, "▶ Play album"),
+      isPodcast ? null : sonosPlayButton(item, false, "▶ Play album"),
       el("button", { type: "button", class: "button", onclick: () => chooseItem(item, isPodcast) }, isPodcast ? "Shortcut for the latest episode" : "Make a shortcut"),
       el("button", { type: "button", class: "button", onclick: closeOpened }, "Close"),
     ),
@@ -200,7 +200,7 @@ function openedRows() {
 }
 
 function songRow(song, number) {
-  return el("div", { class: "music-item" }, el("span", { class: "music-number" }, number), itemText(song.name, song.line), el("div", { class: "music-actions" }, playButton(song), shortcutButton(song)));
+  return el("div", { class: "music-item" }, el("span", { class: "music-number" }, number), itemText(song.name, song.line), el("div", { class: "music-actions" }, sonosPlayButton(song), shortcutButton(song)));
 }
 
 function episodeRow(episode, index) {
@@ -211,7 +211,7 @@ function episodeRow(episode, index) {
     { class: "music-item" },
     itemText(episode.name, facts.filter(Boolean).join(" · ")),
     index === 0 && !music.episodeSearch.trim() ? el("span", { class: "badge" }, "newest") : null,
-    el("div", { class: "music-actions" }, playButton(item), shortcutButton(item)),
+    el("div", { class: "music-actions" }, sonosPlayButton(item), shortcutButton(item)),
   );
 }
 
@@ -236,7 +236,7 @@ function shortcutFormPanel() {
       { class: "music-chosen" },
       cover(chosen),
       itemText(`Plays ${chosen.latest_episode ? `the latest episode of ${chosen.name}` : chosen.name}`, `${chosen.kind} · ${chosen.line}`),
-      el("div", { class: "music-actions" }, playButton(chosen, chosen.latest_episode), el("button", { type: "button", class: "button", onclick: cancelShortcut }, "Cancel")),
+      el("div", { class: "music-actions" }, sonosPlayButton(chosen, chosen.latest_episode), el("button", { type: "button", class: "button", onclick: cancelShortcut }, "Cancel")),
     ),
     el("label", { class: "music-field" }, el("span", {}, "Phrases, one per line"), phrases),
     el("div", { id: "music-checks", class: "music-checks" }, phraseChecks()),
@@ -410,7 +410,7 @@ function shortcutTable() {
   const shortcuts = music.view.shortcuts;
   if (!shortcuts.length) return el("div", { class: "note-line" }, "No shortcuts yet. Find something above and choose Make a shortcut.");
   const head = el("thead", {}, el("tr", {}, el("th", {}, "Say"), el("th", {}, "Plays"), el("th", { class: "pron-actions" }, "")));
-  return el("table", { class: "parts pron-table" }, head, el("tbody", {}, shortcuts.map((shortcut) => (music.confirmingId === shortcut.id ? confirmingRow(shortcut) : shortcutRow(shortcut)))));
+  return el("table", { class: "parts pron-table" }, head, el("tbody", {}, shortcuts.map((shortcut) => (music.confirmingId === shortcut.id ? confirmingShortcutRow(shortcut) : shortcutRow(shortcut)))));
 }
 
 function shortcutRow(shortcut) {
@@ -423,14 +423,14 @@ function shortcutRow(shortcut) {
     el(
       "td",
       { class: "pron-actions" },
-      playButton(shortcut, shortcut.latest_episode),
+      sonosPlayButton(shortcut, shortcut.latest_episode),
       el("button", { type: "button", class: "button", onclick: () => editShortcut(shortcut) }, "Edit"),
       el("button", { type: "button", class: "button", onclick: () => confirmDelete(shortcut.id) }, "Delete"),
     ),
   );
 }
 
-function confirmingRow(shortcut) {
+function confirmingShortcutRow(shortcut) {
   return el(
     "tr",
     { class: "pron-confirming" },
