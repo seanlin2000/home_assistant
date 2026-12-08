@@ -79,7 +79,7 @@ function addForm() {
     { class: "pron-form", onsubmit: addWord },
     el("label", { class: "pron-field" }, el("span", {}, "Written"), written),
     el("label", { class: "pron-field" }, el("span", {}, "Say it as"), sayAs),
-    el("div", { class: "pron-buttons" }, playButton("▶ Before", () => ({ text: pron.draft.written, respell: false })), playButton("▶ After", () => ({ text: pron.draft.written, respell: true, candidate: draftEntry() })), el("button", { type: "submit", class: "button primary" }, "Add")),
+    el("div", { class: "pron-buttons" }, previewButton("▶ Before", () => ({ text: pron.draft.written, respell: false })), previewButton("▶ After", () => ({ text: pron.draft.written, respell: true, candidate: draftEntry() })), el("button", { type: "submit", class: "button primary" }, "Add")),
     el("div", { class: "pron-hint" }, "Respell it the way it sounds. For exact sounds, write phonemes between slashes, like ", el("code", {}, "/ʃˈi ʤˈɪn pˈɪŋ/"), ". Before plays the word as the voice says it now; After, with your spelling."),
   );
 }
@@ -89,7 +89,7 @@ const draftEntry = () => ({ revision: pron.view.revision, written: pron.draft.wr
 function wordRows() {
   const shown = pron.view.entries.filter((entry) => !pron.filter || `${entry.written} ${entry.say_as}`.toLowerCase().includes(pron.filter.toLowerCase()));
   if (!shown.length) return el("tr", {}, el("td", { colspan: 3, class: "note-line" }, pron.view.entries.length ? "No word matches." : "No words yet. Add the first one above."));
-  return shown.map((entry) => (pron.editing === entry.written ? editingRow(entry) : pron.confirming === entry.written ? confirmingRow(entry) : wordRow(entry)));
+  return shown.map((entry) => (pron.editing === entry.written ? editingRow(entry) : pron.confirming === entry.written ? confirmingWordRow(entry) : wordRow(entry)));
 }
 
 function wordRow(entry) {
@@ -101,7 +101,7 @@ function wordRow(entry) {
     el(
       "td",
       { class: "pron-actions" },
-      playButton("▶", () => ({ text: entry.written, respell: true }), `Hear ${entry.written} as the voice says it now`),
+      previewButton("▶", () => ({ text: entry.written, respell: true }), `Hear ${entry.written} as the voice says it now`),
       el("button", { type: "button", class: "button", onclick: () => startEditing(entry.written) }, "Edit"),
       el("button", { type: "button", class: "button", onclick: () => startConfirming(entry.written) }, "Delete"),
     ),
@@ -123,14 +123,14 @@ function editingRow(entry) {
     el(
       "td",
       { class: "pron-actions" },
-      playButton("▶ After", () => ({ text: written.value, respell: true, candidate: { revision: pron.view.revision, written: written.value, say_as: sayAs.value, replaces: entry.written } })),
+      previewButton("▶ After", () => ({ text: written.value, respell: true, candidate: { revision: pron.view.revision, written: written.value, say_as: sayAs.value, replaces: entry.written } })),
       el("button", { type: "button", class: "button primary", onclick: save }, "Save"),
       el("button", { type: "button", class: "button", onclick: () => startEditing(null) }, "Cancel"),
     ),
   );
 }
 
-function confirmingRow(entry) {
+function confirmingWordRow(entry) {
   return el(
     "tr",
     { class: "pron-confirming" },
@@ -210,7 +210,7 @@ function showPronunciationError(message) {
 
 // ---- hearing it
 
-function playButton(label, body, title) {
+function previewButton(label, body, title) {
   const button = el("button", { type: "button", class: "button", title: title || label });
   button.textContent = label;
   button.addEventListener("click", () => playPreview(button, body()));
