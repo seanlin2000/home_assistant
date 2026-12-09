@@ -160,7 +160,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         prefixes=("config/music.toml", "music/", "scripts/ha_setup.py"),
         actions=("configure_music_in_home_assistant",),
-        why="what the music step writes into Home Assistant changed: the ducking and latest-episode automations, and which players Assist sees",
+        why="what the music step writes into Home Assistant changed: the ducking, latest-episode and shuffle automations, and which players Assist sees",
     ),
     Rule(prefixes=("scripts/services.sh",), actions=("reinstall_agents",), why="launchd definitions changed"),
     Rule(

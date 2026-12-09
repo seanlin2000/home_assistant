@@ -323,12 +323,16 @@ MUSIC_REGISTRY = [
 ]
 
 
-def test_the_music_step_writes_both_automations_and_exposes_only_the_sonos_music_assistant_player() -> None:
+def test_the_music_step_writes_its_three_automations_and_exposes_only_the_sonos_music_assistant_player() -> None:
     ha = MusicHomeAssistant(MUSIC_REGISTRY)
 
     asyncio.run(ha_setup.music(ha, argparse.Namespace()))
 
-    assert sorted(ha.written) == ["/api/config/automation/config/music_ducking", "/api/config/automation/config/music_latest_episode"]
+    assert sorted(ha.written) == [
+        "/api/config/automation/config/music_ducking",
+        "/api/config/automation/config/music_latest_episode",
+        "/api/config/automation/config/music_shuffle",
+    ]
     assert ha.exposed == [
         (["media_player.living_room_music"], True),
         (["media_player.sonos_living_room", "media_player.home_assistant_voice_puck", "media_player.someones_macbook"], False),
