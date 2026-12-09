@@ -29,6 +29,13 @@ MAX_NAME_CHARACTERS = 40
 # spotify--uq5N3SwD://track/22FsKMzFscq0bNef77f7vH, or library://album/12.
 MUSIC_URI = re.compile(r"^[A-Za-z0-9_-]+://(track|album|playlist|artist|podcast|podcast_episode|audiobook|radio)/[^\s/]+$")
 MusicKind = Literal["Song", "Album", "Playlist", "Artist", "Podcast", "Episode"]
+# A Spotify title's trailing "(From ONE PIECE)", "[Remastered]", "（第493話〜516話 OP)" or " - 2011 Remaster", which nobody says.
+TITLE_ADDITION = re.compile(r"\s*(?:\([^()]*\)|\[[^\[\]]*\]|（[^（）]*[）)]|\s-\s.*)$")
+# Marks Home Assistant drops from what the speech recognizer wrote before it matches a sentence; quotation marks it keeps.
+DROPPED_MARKS = re.compile(r"[.,!?]")
+# The speech recognizer writes a song's title in quotation marks or none: Play the song "Fight Together." A sentence trigger matches only the marks it
+# holds, so each song is said three ways.
+TITLE_QUOTES = ("", '"', "'")
 
 
 class ShortcutDraft(BaseModel):
@@ -36,7 +43,7 @@ class ShortcutDraft(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    phrases: list[str] = Field(min_length=1, max_length=MAX_PHRASES)
+    phrases: list[str] = Field(max_length=MAX_PHRASES)  # what the user typed; a song also answers to its title (song_title_phrases)
     uri: str = Field(pattern=MUSIC_URI.pattern)
     name: str = Field(min_length=1, max_length=200)  # from Spotify: shown on the page and spoken back, never put in a template unescaped
     line: str = Field(max_length=200)
@@ -58,6 +65,12 @@ class ShortcutDraft(BaseModel):
     def check_only_a_podcast_plays_its_latest_episode(self) -> "ShortcutDraft":
         if self.latest_episode and self.kind != "Podcast":
             raise ValueError("only a podcast can play its latest episode")
+        return self
+
+    @model_validator(mode="after")
+    def check_something_can_be_said(self) -> "ShortcutDraft":
+        if not self.phrases and not song_title_phrases(self):
+            raise ValueError("type at least one phrase")
         return self
 
 
@@ -109,6 +122,36 @@ def check_plain(text: str, allowed: re.Pattern[str], max_characters: int, what: 
         raise ValueError(f"a {what} may have at most {max_characters} characters: {text}")
     if not allowed.match(text):
         raise ValueError(f"a {what} may hold only letters, digits, spaces, apostrophes and hyphens: {text}")
+
+
+def song_title_phrases(shortcut: ShortcutDraft) -> list[str]:
+    """ "play the song Fight Together" three ways (TITLE_QUOTES), for a song whose spoken title is plain words; none for anything else."""
+    title = spoken_title(shortcut.name)
+    if shortcut.kind != "Song" or not title:
+        return []
+    return [f"play the song {quote}{title}{quote}" for quote in TITLE_QUOTES]
+
+
+def spoken_title(name: str) -> str:
+    """The title as said aloud, or "" when what is left is not plain words or too long for a phrase."""
+    title = name
+    while (shorter := TITLE_ADDITION.sub("", title)) != title:
+        title = shorter
+    title = " ".join(DROPPED_MARKS.sub("", title).split())
+    fits = len(f"play the song '{title}'") <= MAX_PHRASE_CHARACTERS
+    return title if fits and PLAIN_PHRASE.match(title) else ""
+
+
+def trigger_phrases(shortcuts: list[Shortcut]) -> dict[int, list[str]]:
+    """Each shortcut's sentences: its typed phrases, then its song title's, in id order. A title phrase another shortcut already says is left to
+    that shortcut, since Home Assistant would run both: two saved versions of one song answer to the first one's title."""
+    taken = {phrase.lower() for shortcut in shortcuts for phrase in shortcut.phrases}
+    sentences = {}
+    for shortcut in sorted(shortcuts, key=lambda saved: saved.id):
+        title_phrases = [phrase for phrase in song_title_phrases(shortcut) if phrase.lower() not in taken]
+        taken.update(phrase.lower() for phrase in title_phrases)
+        sentences[shortcut.id] = [*shortcut.phrases, *title_phrases]
+    return sentences
 
 
 def phrase_key(phrase: str) -> str:

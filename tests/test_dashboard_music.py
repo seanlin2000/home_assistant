@@ -138,6 +138,16 @@ async def test_saving_a_shortcut_writes_the_automation_and_a_stale_page_is_refus
     assert stale.status_code == 409
 
 
+async def test_a_song_saved_without_a_phrase_answers_to_its_title_and_the_page_lists_it(tmp_path: Path) -> None:
+    ha = FakeHomeAssistant()
+    async with client_for(access_for(tmp_path, ha)) as client:
+        saved = (await client.put("/api/music/shortcuts", json={"revision": 0, "shortcut": NEW_SHORTCUT | {"phrases": []}})).json()
+
+    title_phrases = ["play the song Pre-Romance", 'play the song "Pre-Romance"', "play the song 'Pre-Romance'"]
+    assert (saved["revision"], saved["title_phrases"]) == (1, {"1": title_phrases})
+    assert ha.automations["music_shortcuts"]["triggers"][0]["command"] == title_phrases
+
+
 async def test_editing_keeps_the_id_and_deleting_the_last_shortcut_deletes_the_automation(tmp_path: Path) -> None:
     ha = FakeHomeAssistant()
     async with client_for(access_for(tmp_path, ha)) as client:
@@ -185,7 +195,7 @@ async def test_a_save_while_home_assistant_is_down_is_kept_and_written_when_the_
     await write_shortcuts_if_changed(access)
 
     assert (saved["revision"], saved["home_assistant"]) == (1, "unreachable")
-    assert ha.automations["music_shortcuts"]["triggers"][0]["command"] == ["play my eill song"]
+    assert ha.automations["music_shortcuts"]["triggers"][0]["command"][0] == "play my eill song"
 
 
 async def test_restoring_a_version_saves_it_as_the_next_revision(tmp_path: Path) -> None:
@@ -195,7 +205,10 @@ async def test_restoring_a_version_saves_it_as_the_next_revision(tmp_path: Path)
         restored = (await client.post("/api/music/restore", json={"revision": 2, "version": 1})).json()
 
     assert (restored["revision"], [shortcut["name"] for shortcut in restored["shortcuts"]]) == (3, ["Pre-Romance"])
-    assert [version["changes"] for version in restored["history"]][:2] == [["+ play my eill song → Pre-Romance"], ["− play my eill song → Pre-Romance"]]
+    assert [version["changes"] for version in restored["history"]][:2] == [
+        ["+ play my eill song → Pre-Romance", "+ play the song Pre-Romance → Pre-Romance"],
+        ["− play my eill song → Pre-Romance", "− play the song Pre-Romance → Pre-Romance"],
+    ]
 
 
 async def test_names_are_added_removed_and_capped(tmp_path: Path) -> None:

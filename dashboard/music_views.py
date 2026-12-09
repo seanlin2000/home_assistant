@@ -24,7 +24,7 @@ from music import home_assistant as music_home_assistant
 from music.home_assistant import MusicItem, SearchQuery
 from music.music_assistant import Episode, MusicAssistant
 from music.settings import MusicSettings
-from music.store import LIVE_DIR, MUSIC_URI, VERSIONED_DIR, MusicShortcuts, Shortcut, ShortcutDraft, SpeechNames, name_store, phrase_key, shortcut_store
+from music.store import LIVE_DIR, MUSIC_URI, VERSIONED_DIR, MusicShortcuts, Shortcut, ShortcutDraft, SpeechNames, name_store, phrase_key, shortcut_store, song_title_phrases, trigger_phrases
 from ops.ha_client import HomeAssistant
 from utils.revisioned_store_utils import RevisionedStore, revision_of, saved_time
 from utils.snapshot_utils import SnapshotMissing
@@ -104,6 +104,7 @@ class MusicView(BaseModel):
     revision: int
     source: str  # which copy was read: "live", "history", "git" or "empty"
     shortcuts: list[Shortcut]
+    title_phrases: dict[int, list[str]]  # by shortcut id: the "play the song …" sentences a song answers to besides its typed phrases
     in_git: bool
     git_revision: int | None
     history: list[SavedVersion]
@@ -214,6 +215,7 @@ async def music_view(access: MusicAccess, home_assistant: HomeAssistantState | N
         revision=current.revision,
         source=store.source_name(),
         shortcuts=current.shortcuts,
+        title_phrases=title_phrases_of(current.shortcuts),
         in_git=git_copy is not None and git_copy.shortcuts == current.shortcuts,
         git_revision=git_copy.revision if git_copy else None,
         history=saved_versions(store),
@@ -224,6 +226,11 @@ async def music_view(access: MusicAccess, home_assistant: HomeAssistantState | N
         names_in_git=names_in_git is not None and names_in_git.names == names_now.names,
         home_assistant=home_assistant or await home_assistant_state(access, current.shortcuts),
     )
+
+
+def title_phrases_of(shortcuts: list[Shortcut]) -> dict[int, list[str]]:
+    sentences = trigger_phrases(shortcuts)
+    return {shortcut.id: sentences[shortcut.id][len(shortcut.phrases) :] for shortcut in shortcuts}
 
 
 def saved_versions(store: RevisionedStore[MusicShortcuts]) -> list[SavedVersion]:
@@ -237,7 +244,9 @@ def saved_versions(store: RevisionedStore[MusicShortcuts]) -> list[SavedVersion]
 
 
 def shortcut_lines(shortcuts: MusicShortcuts) -> set[str]:
-    return {f"{phrase} → {shortcut.name}" for shortcut in shortcuts.shortcuts for phrase in shortcut.phrases}
+    """A song's title phrases differ only in quotation marks, so a version lists the plain one."""
+    title_phrases = title_phrases_of(shortcuts.shortcuts)
+    return {f"{phrase} → {shortcut.name}" for shortcut in shortcuts.shortcuts for phrase in [*shortcut.phrases, *title_phrases[shortcut.id][:1]]}
 
 
 def changes_between(earlier: set[str] | None, later: set[str]) -> list[str]:
@@ -281,7 +290,7 @@ async def shortcuts_after_change(access: MusicAccess, _store: RevisionedStore, c
     shortcut = Shortcut(id=change.replaces or current.next_id(), **change.shortcut.model_dump())
     kept = [existing for existing in current.shortcuts if existing.id != change.replaces]
     MusicShortcuts(revision=current.revision, shortcuts=[*kept, shortcut])  # refuses a phrase another shortcut already has
-    await refuse_clashes(access, shortcut.phrases, current.shortcuts)
+    await refuse_clashes(access, [*shortcut.phrases, *song_title_phrases(shortcut)], current.shortcuts)
     return sorted([*kept, shortcut], key=lambda saved: saved.id)
 
 
@@ -302,7 +311,7 @@ async def shortcuts_of_version(_access: MusicAccess, store: RevisionedStore, _cu
 async def refuse_clashes(access: MusicAccess, phrases: list[str], saved: list[Shortcut]) -> None:
     """Home Assistant runs every automation whose sentence matches, so a phrase another automation already answers would play twice over. The
     shortcuts' own sentences are not a clash: they are the ones being rewritten. When Home Assistant does not answer, the check waits for the write."""
-    own = {phrase_key(phrase) for shortcut in saved for phrase in shortcut.phrases}
+    own = {phrase_key(phrase) for sentences in trigger_phrases(saved).values() for phrase in sentences}
     for phrase, match in zip(phrases, await matches_or_unknown(access, phrases)):
         template = (match or {}).get("sentence_template", "")
         if (match or {}).get("source") == "trigger" and phrase_key(template) not in own:
@@ -410,7 +419,8 @@ def described_match(sentence: str, result: dict | None, shortcuts: list[Shortcut
 
 
 def trigger_match(sentence: str, template: str, shortcuts: list[Shortcut]) -> SentenceMatch:
-    owner = next((shortcut for shortcut in shortcuts if phrase_key(template) in {phrase_key(phrase) for phrase in shortcut.phrases}), None)
+    sentences = trigger_phrases(shortcuts)
+    owner = next((shortcut for shortcut in shortcuts if phrase_key(template) in {phrase_key(phrase) for phrase in sentences[shortcut.id]}), None)
     if owner is not None:
         plays = f"the latest episode of {owner.name}" if owner.latest_episode else f"{owner.name} ({owner.kind.lower()}, {owner.line})"
         return SentenceMatch(sentence=sentence, kind="shortcut", detail=f"Plays {plays}.")

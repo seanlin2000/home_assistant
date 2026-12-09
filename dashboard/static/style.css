@@ -467,6 +467,7 @@ tr.pron-confirming td { background: var(--bad-bg); }
 .music-check-phrase { font-family: var(--mono); font-size: 12.5px; }
 .music-check-why { color: var(--ink-2); font-size: 12.5px; }
 .music-said { display: flex; flex-direction: column; gap: 1px; font-family: var(--mono); font-size: 12.5px; }
+.music-title-phrase { color: var(--ink-3); }
 .music-banner { background: var(--sunken); color: var(--ink-2); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
 .music-banner.good { color: var(--good); }
 .music-chips { display: flex; flex-wrap: wrap; gap: 6px; }
