@@ -184,13 +184,14 @@ SearXNG is the search engine the model never sees. `docker/searxng/docker-compos
 
 The only file we control is `docker/searxng/settings.yml`, mounted read-only into the container. It lists only what differs from the image's defaults:
 
-- **Engines:** seven are kept, `google`, `bing`, `brave`, `duckduckgo`, `startpage`, `yahoo`, and `wikipedia`.
+- **Engines:** two are kept, `duckduckgo` and `wikipedia`. Brave's engine is left out because its result links come back without a host, so no page can be read. Bing's engine often answers for the query's first word only, and Google's and Startpage's do not answer at all.
+- **Contact address:** the image loads the `wikipedia` engine only with one set, for Wikimedia's robot policy.
 - **Formats:** `json` is enabled next to `html`.
 - **Search:** English, with safe search off.
 - **Rate limiter:** off, because the instance is not public.
 - **Timeouts:** 6 s for each engine, with a hard stop at 10 s.
 
-`SearxngClient` in `web_search_mcp/searxng_client.py` makes one GET per query with `format=json`, `language=en`, and `safesearch=0`, plus SearXNG's `time_range` parameter when the model gave one, and turns each item of the JSON answer into a `SearchResult` with title, URL, snippet, the engines that returned it, and a score. SearXNG scores a result higher when several engines return it. The client checks the query cache first and, with a cache directory set, stores every live result there, under the query and its time range. Live requests are at least 3 s apart, a gap held under a lock so concurrent callers queue. The gap exists because the four large engines rate-limit or CAPTCHA a single home address that queries in bursts, and the three smaller engines keep search alive when they do. A spoken question rarely makes two live searches, so the assistant does not feel the gap; a benchmark firing dozens of questions does.
+`SearxngClient` in `web_search_mcp/searxng_client.py` makes one GET per query with `format=json`, `language=en-US`, and `safesearch=0`, plus SearXNG's `time_range` parameter when the model gave one, and turns each item of the JSON answer into a `SearchResult` with title, URL, snippet, the engines that returned it, and a score. SearXNG scores a result higher when several engines return it. The client checks the query cache first and, with a cache directory set, stores every live result there, under the query and its time range. Live requests are at least 3 s apart, a gap held under a lock so concurrent callers queue. The gap exists because DuckDuckGo rate-limits or CAPTCHAs a single home address that queries in bursts. A spoken question rarely makes two live searches, so the assistant does not feel the gap; a benchmark firing dozens of questions does. The locale carries a region because SearXNG turns a bare `en` into the header `Accept-Language: en,en-en`, which no browser sends, and DuckDuckGo answers every such request with a CAPTCHA. DuckDuckGo still CAPTCHAs the first search after a pause, so a search that comes back empty because an engine refused it is asked once more after 8 s, and an empty refused answer is never cached.
 
 ### When SearXNG runs
 

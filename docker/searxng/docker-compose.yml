@@ -2,7 +2,7 @@ services:
   searxng:
     # Pinned by digest (design_docs/v2/12 section 3.10): `latest` was pulled once and never again, so the scrapers went stale while the
     # engines changed their pages. To upgrade, run the new tag beside this one and compare which engines answer before moving the pin.
-    image: searxng/searxng:2026.10.2-19ffbcd30@sha256:c642712fcedcdaa78fac44f71eada86aff510745826ba1bd1a368211fea2ce7f
+    image: searxng/searxng:2026.12.1-21ec6283b@sha256:d33fb80abb0cfc1fcb131d2d6eb85f9de0db11c6b0c37b173f2131611cc5566e
     container_name: studio-searxng
     restart: unless-stopped
     ports:

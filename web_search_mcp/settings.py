@@ -15,6 +15,7 @@ class SearchSettings(BaseModel):
     max_redirects: int = 5
     results_to_return: int = 8
     min_seconds_between_searches: float = 3.0  # gap between live SearXNG requests; the upstream engines rate-limit bursts (cached queries never wait)
+    blocked_retry_seconds: float = 8.0  # DuckDuckGo's CAPTCHA lasts 3–7 s and then answers again (measured 2026-12-03); a retry sooner meets the same CAPTCHA
     cache_dir: str | None = None
     fixtures_dir: str | None = None  # set only by the benchmark: enables POST /benchmark/fixture and its known pages (design doc v2/03 section 3.3)
     user_agent: str = ""  # empty sends what current Chrome sends (utils/browser_utils.py); set it only to try another agent
