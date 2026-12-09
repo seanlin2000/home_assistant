@@ -4,7 +4,7 @@ from typing import Any
 
 from music.entities import MusicEntities
 from music.settings import DuckingSettings
-from music.store import Shortcut
+from music.store import Shortcut, trigger_phrases
 
 DUCKING_ID = "music_ducking"
 LATEST_EPISODE_ID = "music_latest_episode"
@@ -117,13 +117,15 @@ def play_playlist(player: str) -> dict[str, Any]:
 
 def shortcuts_automation(shortcuts: list[Shortcut], player: str) -> dict[str, Any]:
     """Every shortcut in one automation, rewritten whole on each save (doc 07 §3.4): a sentence trigger per shortcut, named by its id, and a branch
-    per shortcut that plays its item. The phrases are plain words (music/store.py), so none can widen its own trigger."""
+    per shortcut that plays its item. The phrases are plain words (music/store.py), and a song's title phrases add only quotation marks, which Home
+    Assistant reads as text, so none can widen its own trigger."""
+    sentences = trigger_phrases(shortcuts)
     return {
         "id": SHORTCUTS_ID,
         "alias": "Music shortcuts (written by the dashboard)",
         "description": "Written by the dashboard's Music tab (design doc v2/07 §3.4); edits here are overwritten on its next save.",
         "mode": "restart",
-        "triggers": [{"trigger": "conversation", "id": str(shortcut.id), "command": shortcut.phrases} for shortcut in shortcuts],
+        "triggers": [{"trigger": "conversation", "id": str(shortcut.id), "command": sentences[shortcut.id]} for shortcut in shortcuts],
         "actions": [{"choose": [shortcut_branch(shortcut, player) for shortcut in shortcuts]}],
     }
 

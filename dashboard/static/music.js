@@ -247,6 +247,7 @@ function shortcutFormPanel() {
       el("button", { type: "button", class: "button primary", onclick: saveShortcut }, "Save"),
     ),
     el("div", { class: "note-line" }, "Use plain words. Pick phrases that are easy to say: the speech recognizer still has to hear them right. Case and punctuation don't matter."),
+    chosen.kind === "Song" ? el("div", { class: "note-line" }, "A song also plays when you say “play the song” and its title, so phrases are optional.") : null,
     el("div", { id: "music-form-error", class: "pron-error", role: "alert" }, music.formError),
   );
 }
@@ -310,7 +311,7 @@ async function checkWithHomeAssistant() {
 
 async function saveShortcut() {
   const phrases = typedPhrases();
-  if (!phrases.length) return showMusicError("music-form-error", "Type at least one phrase.");
+  if (!phrases.length && music.chosen.kind !== "Song") return showMusicError("music-form-error", "Type at least one phrase.");
   const { uri, name, line, kind, latest_episode } = music.chosen;
   const body = { revision: music.view.revision, shortcut: { phrases, uri, name, line, kind, latest_episode }, replaces: music.editingId };
   const saved = await sendShortcutChange("PUT", "/shortcuts", body, "formError");
@@ -418,7 +419,7 @@ function shortcutRow(shortcut) {
   return el(
     "tr",
     {},
-    el("td", {}, el("div", { class: "music-said" }, shortcut.phrases.map((phrase) => el("div", {}, phrase)))),
+    el("td", {}, el("div", { class: "music-said" }, shortcut.phrases.map((phrase) => el("div", {}, phrase)), titlePhraseLine(shortcut))),
     el("td", {}, itemText(plays, `${shortcut.kind} · ${shortcut.line}`)),
     el(
       "td",
@@ -430,11 +431,17 @@ function shortcutRow(shortcut) {
   );
 }
 
+// A song's three "play the song …" sentences differ only in quotation marks, so the list shows the plain one.
+function titlePhraseLine(shortcut) {
+  const [plain] = music.view.title_phrases[shortcut.id] || [];
+  return plain ? el("div", { class: "music-title-phrase" }, `${plain} (quoted or not)`) : null;
+}
+
 function confirmingShortcutRow(shortcut) {
   return el(
     "tr",
     { class: "pron-confirming" },
-    el("td", { colspan: 2 }, `Delete the shortcut for ${shortcut.name}? Saying “${shortcut.phrases[0]}” then goes to Home Assistant's own search.`),
+    el("td", { colspan: 2 }, `Delete the shortcut for ${shortcut.name}? Saying “${shortcut.phrases[0] || music.view.title_phrases[shortcut.id][0]}” then goes to Home Assistant's own search.`),
     el(
       "td",
       { class: "pron-actions" },

@@ -2,10 +2,24 @@ import json
 from pathlib import Path
 
 import pytest
+from hassil import Intents, recognize_best
 from pydantic import ValidationError
 
 from music.automations import shortcuts_automation
-from music.store import MusicShortcuts, Shortcut, ShortcutDraft, SpeechNames, live_names, name_store, phrase_key, shortcut_store, versioned_json
+from music.store import (
+    MusicShortcuts,
+    Shortcut,
+    ShortcutDraft,
+    SpeechNames,
+    live_names,
+    name_store,
+    phrase_key,
+    shortcut_store,
+    song_title_phrases,
+    spoken_title,
+    trigger_phrases,
+    versioned_json,
+)
 from speech_server.settings import load_speech_settings
 from utils.revisioned_store_utils import HISTORY_VERSIONS_KEPT
 
@@ -98,7 +112,11 @@ def test_the_automation_has_a_trigger_and_a_branch_per_shortcut_named_by_its_id(
 
     assert automation["id"] == "music_shortcuts" and automation["mode"] == "restart"
     assert automation["triggers"] == [
-        {"trigger": "conversation", "id": "1", "command": ["play my eill song", "play pre romance"]},
+        {
+            "trigger": "conversation",
+            "id": "1",
+            "command": ["play my eill song", "play pre romance", "play the song Pre-Romance", 'play the song "Pre-Romance"', "play the song 'Pre-Romance'"],
+        },
         {"trigger": "conversation", "id": "2", "command": ["play the daily"]},
     ]
     daily = automation["actions"][0]["choose"][1]
@@ -140,3 +158,52 @@ def test_the_recognizer_context_is_the_configured_text_then_the_names() -> None:
     assert recognizer.model_copy(update={"context": "Jarvis, Rotom"}).context_with(["eill", "YOASOBI"]) == "Jarvis, Rotom\neill, YOASOBI"
     assert recognizer.model_copy(update={"context": ""}).context_with(["eill"]) == "eill"
     assert recognizer.model_copy(update={"context": ""}).context_with([]) == ""
+
+
+FIGHT_TOGETHER = Shortcut(id=3, phrases=[], uri="spotify--uq5N3SwD://track/4Or9VVvY1aWnBEwnOwv5u5", name="Fight Together (From ONE PIECE)", line="mami", kind="Song")
+
+
+@pytest.mark.parametrize(
+    ("name", "title"),
+    [
+        ("Fight Together (From ONE PIECE)", "Fight Together"),
+        ("Fight Together （第493話〜516話 OP)", "Fight Together"),
+        ("Yesterday - Remastered 2009", "Yesterday"),
+        ("Help! [Live]", "Help"),
+        ("Sorry, Sorry", "Sorry Sorry"),
+        ("Don't Stop Me Now", "Don't Stop Me Now"),
+        ("Rock & Roll", ""),  # not plain words, so the song needs a typed phrase
+        ("x" * 70, ""),  # too long for a phrase
+    ],
+)
+def test_a_songs_spoken_title_drops_what_nobody_says(name: str, title: str) -> None:
+    assert spoken_title(name) == title
+
+
+def test_a_song_answers_to_its_title_with_and_without_quotation_marks() -> None:
+    assert song_title_phrases(FIGHT_TOGETHER) == ["play the song Fight Together", 'play the song "Fight Together"', "play the song 'Fight Together'"]
+    assert song_title_phrases(DAILY) == []
+
+
+def test_a_song_needs_no_typed_phrase_but_anything_else_does() -> None:
+    assert ShortcutDraft.model_validate(draft(phrases=[], name="Fight Together (From ONE PIECE)")).phrases == []
+    for untitled in (draft(phrases=[], kind="Album"), draft(phrases=[], name="Rock & Roll")):
+        with pytest.raises(ValidationError, match="type at least one phrase"):
+            ShortcutDraft.model_validate(untitled)
+
+
+def test_a_title_phrase_another_shortcut_says_is_left_to_it() -> None:
+    other_version = FIGHT_TOGETHER.model_copy(update={"id": 4, "name": "Fight Together", "uri": "spotify--uq5N3SwD://track/2wAFqmn6BaSv3j3swNWVI5"})
+    typed_elsewhere = PRE_ROMANCE.model_copy(update={"phrases": ["play the song Fight Together"]})
+
+    assert trigger_phrases([FIGHT_TOGETHER, other_version])[4] == []
+    assert trigger_phrases([typed_elsewhere, FIGHT_TOGETHER])[3] == ['play the song "Fight Together"', "play the song 'Fight Together'"]
+
+
+@pytest.mark.parametrize("heard", ['Play the song "Fight Together."', 'Play the song "Fight Together".', "Play the song 'Fight Together.'", "Play the song Fight Together."])
+def test_what_the_speech_recognizer_wrote_on_2026_12_09_plays_the_shortcut(heard: str) -> None:
+    """Matched as Home Assistant 2026.9.1 matches sentence triggers (hassil 3.12): each trigger is an intent of its own."""
+    automation = shortcuts_automation([FIGHT_TOGETHER], PLAYER)
+    intents = Intents.from_dict({"language": "en", "intents": {trigger["id"]: {"data": [{"sentences": trigger["command"]}]} for trigger in automation["triggers"]}})
+
+    assert recognize_best(heard, intents, language="en").intent.name == "3"

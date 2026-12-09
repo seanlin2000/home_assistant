@@ -181,6 +181,18 @@ Home Assistant checks sentence triggers before its built-in sentences, so a shor
 
 A phrase is plain words: letters, digits, spaces, apostrophes, and hyphens, at most 80 characters. Home Assistant reads `[ ] ( ) | { } < >` as sentence syntax, so a phrase holding one could match far more than you typed; the dashboard refuses those characters. Each phrase belongs to one shortcut. Very general phrases ("play music", "pause", "next") are flagged, because they would take over requests that mean something else.
 
+A song shortcut also answers to its title, so typed phrases are optional for a song:
+
+| Said | The speech recognizer writes | Matched by |
+|---|---|---|
+| "play the song Fight Together" | `Play the song "Fight Together."` | `play the song "Fight Together"` |
+| | `Play the song 'Fight Together.'` | `play the song 'Fight Together'` |
+| | `Play the song Fight Together.` | `play the song Fight Together` |
+
+- **Why three.** Qwen3-ASR often puts a title in quotation marks. Home Assistant drops full stops, commas, question marks and exclamation marks before it matches, but keeps quotation marks, and a sentence matches only the marks it holds. On 2026-12-09 the shortcut phrase "play the song fight together" never fired: every request came out quoted and went to the built-in search, which played another song of the same name.
+- **The title.** The Spotify name without a trailing `(…)`, `[…]`, `（…）` or ` - …` ("Fight Together (From ONE PIECE)" is said "Fight Together"), and without `. , ! ?`. A title that is then not plain words ("Rock & Roll") or too long gets no title phrases, and the song needs a typed phrase.
+- **Written, not stored.** The title phrases are made when the automation is written (`trigger_phrases`), so every saved song has them once the dashboard restarts and rewrites the automation. A title phrase that another shortcut already says, typed or from its own title, is left to that shortcut, since both would run. The tab lists the plain form under each song's phrases.
+
 ### 3.5 Ducking
 
 One automation, written by `ha_setup.py`, watches the puck:
@@ -239,7 +251,7 @@ Ducking starts only after the wake word, so "Hey Jarvis" itself has to be heard 
 The dashboard gets a sixth tab, Music, beside Pronunciation. The mockup the user approved on 2026-12-03 is the reference for its layout.
 
 - **Find music.** A type (song, album, playlist, artist, podcast), a title, and an optional artist. Each result has ▶, which plays it on the Sonos, and "Make a shortcut". An album opens to its songs and a podcast to its episodes, newest first, with a box to find an episode by its title. A podcast also offers "Shortcut for the latest episode".
-- **New shortcut.** What it plays, and its phrases, one per line. Each phrase is checked as you type (3.4): ready, taken by another shortcut, not allowed, repeated, or too general. "Check with Home Assistant" asks Home Assistant what each phrase matches today without running anything (3.7), which finds a clash with another automation.
+- **New shortcut.** What it plays, and its phrases, one per line; a song needs none, since it answers to its title (3.4). Each phrase is checked as you type (3.4): ready, taken by another shortcut, not allowed, repeated, or too general. "Check with Home Assistant" asks Home Assistant what each phrase matches today without running anything (3.7), which finds a clash with another automation.
 - **Shortcuts.** The saved list, with ▶, Edit, and Delete (which asks first). After a save, the page says whether Home Assistant has the new automation (3.7).
 - **Try a phrase.** Shows what Home Assistant would do with any sentence: a shortcut, "play X", the latest-episode sentence, or not music.
 - **Names to listen for.** The speech recognizer's word list (3.8).
