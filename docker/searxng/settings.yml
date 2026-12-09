@@ -4,12 +4,11 @@ use_default_settings:
   engines:
     # One front door per independent index, measured on 2026-10-09. DuckDuckGo serves Bing's index. Bing's own engine is left out: without a
     # browser it answers many queries with results for the first word only ("best hiking trails" gives Best Buy), from Docker and from the Mac
-    # alike. Brave has its own index; the 2026.10 image's brave engine was answered "too many requests" from the first query, the 2026.12 one is
-    # answered (2026-12-03). Google's index has no working door: SearXNG's google engine calls a retired endpoint, and the image marks startpage
-    # inactive (proof-of-work CAPTCHA). The "duckduckgo web" engine is left out: DuckDuckGo answers its first-page request with HTTP 202.
+    # alike. Brave's engine is left out: since 2026-12-07 its result links come back without a host ("http:///go/v1/..."), so no page can be
+    # read. Google's index has no working door: SearXNG's google engine calls a retired endpoint, and the image marks startpage inactive
+    # (proof-of-work CAPTCHA). The "duckduckgo web" engine is left out: DuckDuckGo answers its first-page request with HTTP 202.
     keep_only:
       - duckduckgo
-      - brave
       - wikipedia
 
 general:
@@ -27,10 +26,6 @@ server:
 
 search:
   safe_search: 0
-  suspended_times:
-    # Brave's website answers this address about one search, then "too many requests" for more than 10 and under 20 minutes; asking again every
-    # 3 minutes (the image's default) kept the block going (measured 2026-12-03). DuckDuckGo's CAPTCHA does not use this: its engine never suspends.
-    SearxEngineTooManyRequests: 1200
   default_lang: "en"
   # json is what web_search_mcp consumes; html keeps the web UI usable for debugging.
   formats:
@@ -40,8 +35,3 @@ search:
 outgoing:
   request_timeout: 6.0
   max_request_timeout: 10.0
-
-engines:
-  # The 2026.12 image ships brave switched off; keep_only selects engines but does not switch them on.
-  - name: brave
-    disabled: false
