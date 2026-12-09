@@ -10,8 +10,9 @@ Steps (each is skipped when already done, so the script can be re-run):
      JARVIS or Kokoro's Fable, after config/voice.toml's engine
   5. weather: copy the home location, time zone, and units into .env for the weather_forecast tool, and hide every weather entity from Assist so
      Home Assistant's built-in weather intent finds nothing to answer with and every weather question reaches studio_assistant
-  6. music: the automations that duck the Sonos while Jarvis listens or speaks and play a podcast's latest episode, and Assist sees only the
-     Music Assistant player for the Sonos (design doc v2/07); skipped, with the reason, until Music Assistant and the Sonos are set up
+  6. music: the automations that duck the Sonos while Jarvis listens or speaks, play a podcast's latest episode, and shuffle a playlist, and
+     Assist sees only the Music Assistant player for the Sonos (design doc v2/07); skipped, with the reason, until Music Assistant and the Sonos are
+     set up
 
     uv run python scripts/ha_setup.py --host 192.168.1.60          # first run
     uv run python scripts/ha_setup.py --host 192.168.1.60 --only pipeline
@@ -35,7 +36,7 @@ from typing import Any, NamedTuple
 from dotenv import dotenv_values, load_dotenv
 
 from assistant_service.settings import load_harness_config
-from music.automations import ducking_automation, latest_episode_automation
+from music.automations import ducking_automation, latest_episode_automation, shuffle_automation
 from music.entities import MusicEntities, music_entities, other_music_assistant_players
 from music.settings import load_music_settings
 from ops.ha_client import HomeAssistant, entity_id, entity_of_config_entry, wait_for_api
@@ -427,7 +428,7 @@ async def music(ha: HomeAssistant, args: argparse.Namespace) -> None:
     if entities is None:
         return
     settings = load_music_settings()
-    for automation in (ducking_automation(entities, settings.ducking), latest_episode_automation(entities)):
+    for automation in (ducking_automation(entities, settings.ducking), latest_episode_automation(entities), shuffle_automation(entities)):
         await ha.post(f"/api/config/automation/config/{automation['id']}", automation)
         print(f"music: automation {automation['id']} written ({automation['alias']})")
     other_players = other_music_assistant_players(registry, entities.player)

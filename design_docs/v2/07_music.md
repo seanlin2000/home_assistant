@@ -8,6 +8,7 @@ You ask for music by voice and it plays on the Sonos Era 100 SL in the living ro
 
 - "Play Radiohead", "play the album OK Computer", "play the song Pre-Romance by eill", "play my playlist Running".
 - "Play the latest episode of Morning Brief."
+- "Shuffle my playlist Running", "turn off shuffle".
 - "Play my eill song": a shortcut you made in the dashboard, which plays one saved song exactly, however hard the artist's name is to say.
 - "Pause", "next", "volume down".
 - Talking over the music: the Sonos drops to a low volume while Jarvis listens and answers, then comes back.
@@ -92,7 +93,7 @@ Hidden means hidden from Assist and from Home Assistant's lists; the entity stil
 
 5. Put the puck and the Music Assistant player for the Sonos in the same area.
 
-`scripts/ha_setup.py` does the rest through Home Assistant's API, in its `music` step: the two automations of 3.4 and 3.5, which players Assist sees (3.3), and hiding Music Assistant's other players. Nobody runs it by hand: `scripts/deploy.sh` runs it whenever `config/music.toml`, `music/` or `ha_setup.py` changes, and `scripts/bootstrap_mac.sh` runs it when it points Home Assistant at a new Mac. Signing in to Spotify needs a phone, so it stays by hand.
+`scripts/ha_setup.py` does the rest through Home Assistant's API, in its `music` step: the latest-episode and shuffle automations (3.3), the ducking automation (3.5), which players Assist sees (3.3), and hiding Music Assistant's other players. Nobody runs it by hand: `scripts/deploy.sh` runs it whenever `config/music.toml`, `music/` or `ha_setup.py` changes, and `scripts/bootstrap_mac.sh` runs it when it points Home Assistant at a new Mac. Signing in to Spotify needs a phone, so it stays by hand.
 
 Music Assistant decrypts and re-encodes every song inside the Home Assistant VM. At 3 GB and 2 cores its Spotify streams stalled and the first song took over 30 seconds; at 8 GB and 4 cores, the size `scripts/haos_vm.sh` now gives a new VM, they played at once (2026-12-04).
 
@@ -134,6 +135,18 @@ actions:
 ```
 
 Music Assistant finds the podcast by name, as it does for "play X".
+
+Shuffle:
+
+| You say | What happens |
+|---|---|
+| "shuffle my playlist Running", "play the playlist Running on shuffle" (or "… shuffled") | Shuffle turns on, then the playlist plays shuffled |
+| "turn on shuffle", "shuffle on" | Shuffle turns on for what is playing; the songs not yet played are shuffled |
+| "turn off shuffle", "shuffle off", "stop shuffling" | Shuffle turns off; the songs not yet played go back in order |
+
+Home Assistant's built-in sentences have no shuffle, and Home Assistant 2026.9's `music_assistant.play_media` has no `shuffle` field (it arrives in 2026.12), so the `music_shuffle` automation adds the sentences. It turns the queue's shuffle on with `media_player.shuffle_set` before it plays the playlist, because Music Assistant (2.10.15) keeps the queue's shuffle when a playlist starts and shuffles the playlist as it loads it. Turning it on after the play would shuffle the rest but always start on the playlist's first song.
+
+Shuffle is a setting of the queue, so it stays on after "shuffle my playlist …": a later "play my playlist Gym" or "play Radiohead" plays shuffled too. Starting an album or a podcast turns it off, since those have an order of their own, and so does "turn off shuffle". Only playlists are shuffled by name; "play the album OK Computer" followed by "turn on shuffle" shuffles an album after its first song.
 
 ### 3.4 Shortcuts
 
@@ -303,7 +316,7 @@ The dashboard has no login. It answers the home network only, refuses requests a
 
 Each is its own pull request, stacked on the one before:
 
-1. `config/music.toml` and the `music` step of `scripts/ha_setup.py`: the ducking and latest-episode automations, and which players Assist sees.
+1. `config/music.toml` and the `music` step of `scripts/ha_setup.py`: the ducking, latest-episode and shuffle automations, and which players Assist sees.
 2. The shared live-copy store, the shortcuts and names files, the Home Assistant and Music Assistant calls, the `/api/music` routes, `uv run music pull`, and their tests.
 3. The Music tab.
 4. The speech server's live names list, with the clip test of 3.8.
@@ -327,7 +340,7 @@ No new Python packages.
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `home_assistant.player` | `media_player.living_room_music` | The Music Assistant player that shortcuts and the latest-episode sentence play on |
+| `home_assistant.player` | `media_player.living_room_music` | The Music Assistant player that shortcuts and the latest-episode and shuffle sentences play on |
 | `home_assistant.speaker` | empty | The Sonos integration's player, which ducking turns down |
 | `home_assistant.satellite` | empty | The puck whose state ducking follows |
 | `ducking.volume` | 0.1 | How low the Sonos goes while Jarvis listens and speaks |
@@ -357,7 +370,7 @@ An empty entity means the only one of its kind: the one Music Assistant player, 
 | Songs stall or take 30 seconds to start | The VM is short of memory or cores. | Give the VM 8 GB and 4 cores in UTM (VM stopped). |
 | Music Assistant tells the speaker an old address | After the VM's address changes, Music Assistant keeps the one it found at start, so the Sonos fetches songs from nowhere. | Restart the Music Assistant app; its `/info` then shows the new `base_url`. |
 | Home Assistant does not answer a save | The live copy is saved; the tab shows the shortcut is not in Home Assistant yet. | "Try again now", or restart the dashboard, which rewrites the automation. |
-| Home Assistant rebuilt | Shortcuts are missing until the dashboard starts. The ducking and latest-episode automations are missing until the `music` step runs. | `bootstrap_mac.sh` runs the step; otherwise run `uv run python scripts/ha_setup.py --only music`, and restart the dashboard. |
+| Home Assistant rebuilt | Shortcuts are missing until the dashboard starts. The ducking, latest-episode and shuffle automations are missing until the `music` step runs. | `bootstrap_mac.sh` runs the step; otherwise run `uv run python scripts/ha_setup.py --only music`, and restart the dashboard. |
 | Music Assistant token expired (after a year) | The tab cannot list podcast episodes; everything else works. | Create a new token in Music Assistant and store it in the Keychain. |
 | A phrase is misheard | The phrase falls through to "play X" or to the agent. | Pick an easier phrase, or add the hard name to the names list. |
 | A Spotify item is removed | Its shortcut fails to play. | Edit the shortcut and choose the item again. |
@@ -383,7 +396,7 @@ Read on 2026-12-03.
 - Music Assistant, Sonos players: [music-assistant.io/player-support/sonos](https://www.music-assistant.io/player-support/sonos/)
 - Music Assistant, voice control: [music-assistant.io/integration/voice](https://www.music-assistant.io/integration/voice/)
 - Music Assistant, iTunes Podcast Search: [music-assistant.io/music-providers/itunes-podcast](https://www.music-assistant.io/music-providers/itunes-podcast/)
-- Music Assistant server source: the latest-episode keyword (`controllers/player_queues/media_resolver.py`), podcast episodes (`controllers/music/media/podcasts.py`), and tokens (`controllers/webserver/auth.py`): [github.com/music-assistant/server](https://github.com/music-assistant/server)
+- Music Assistant server source: the latest-episode keyword (`controllers/player_queues/media_resolver.py`), which media keeps the queue's shuffle (`controllers/player_queues/controller.py`, `_settled_shuffle`), podcast episodes (`controllers/music/media/podcasts.py`), and tokens (`controllers/webserver/auth.py`): [github.com/music-assistant/server](https://github.com/music-assistant/server)
 - Home Assistant, Music Assistant integration and its actions: [home-assistant.io/integrations/music_assistant](https://www.home-assistant.io/integrations/music_assistant/)
 - Home Assistant, Sonos integration (UPnP, ports, announce): [home-assistant.io/integrations/sonos](https://www.home-assistant.io/integrations/sonos/)
 - Home Assistant, Spotify integration (Sonos not supported): [home-assistant.io/integrations/spotify](https://www.home-assistant.io/integrations/spotify/)

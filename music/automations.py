@@ -17,6 +17,10 @@ ACTIVE_SATELLITE_STATES = ["listening", "processing", "responding"]
 # ducked is a nudge, carried over to the saved volume; a larger one is a level the user set, which is kept.
 NUDGE_WINDOW = 0.05
 LATEST_EPISODE_SENTENCE = "play the (latest|newest) [episode of] {podcast}"
+SHUFFLE_ID = "music_shuffle"
+SHUFFLE_PLAYLIST_SENTENCES = ["shuffle [my|the] playlist {playlist}", "play [my|the] playlist {playlist} (on shuffle|shuffled)"]
+SHUFFLE_ON_SENTENCES = ["turn (on shuffle|shuffle on)", "shuffle on"]
+SHUFFLE_OFF_SENTENCES = ["turn (off shuffle|shuffle off)", "shuffle off", "stop shuffling"]
 
 
 def ducking_automation(entities: MusicEntities, ducking: DuckingSettings) -> dict[str, Any]:
@@ -68,6 +72,47 @@ def latest_episode_automation(entities: MusicEntities) -> dict[str, Any]:
             {"set_conversation_response": "Playing the latest {{ trigger.slots.podcast }}."},
         ],
     }
+
+
+def shuffle_automation(entities: MusicEntities) -> dict[str, Any]:
+    """Home Assistant's built-in sentences have no shuffle, and its play_media action takes no shuffle before Home Assistant 2026.12. So the queue's
+    shuffle is switched on first: Music Assistant keeps a queue's shuffle for a playlist it starts and shuffles the playlist as it loads it (2.10.15,
+    player_queues/controller.py _settled_shuffle). Shuffle then stays on for later playlists and artists, until an album, a podcast, or "turn off
+    shuffle" switches it off."""
+    player = entities.player
+    return {
+        "id": SHUFFLE_ID,
+        "alias": "Shuffle a playlist, or turn shuffle on or off",
+        "description": "Written by scripts/ha_setup.py (design doc v2/07 §3.3); edits here are overwritten on its next run.",
+        "mode": "restart",
+        "triggers": [
+            {"trigger": "conversation", "id": "playlist", "command": SHUFFLE_PLAYLIST_SENTENCES},
+            {"trigger": "conversation", "id": "on", "command": SHUFFLE_ON_SENTENCES},
+            {"trigger": "conversation", "id": "off", "command": SHUFFLE_OFF_SENTENCES},
+        ],
+        "actions": [
+            {
+                "choose": [
+                    trigger_branch("playlist", [set_shuffle(player, True), play_playlist(player), {"set_conversation_response": "Shuffling {{ trigger.slots.playlist }}."}]),
+                    trigger_branch("on", [set_shuffle(player, True), {"set_conversation_response": "Shuffle is on."}]),
+                    trigger_branch("off", [set_shuffle(player, False), {"set_conversation_response": "Shuffle is off."}]),
+                ],
+            },
+        ],
+    }
+
+
+def trigger_branch(trigger_id: str, sequence: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"conditions": [{"condition": "trigger", "id": trigger_id}], "sequence": sequence}
+
+
+def set_shuffle(player: str, shuffle: bool) -> dict[str, Any]:
+    """A queue playing one of Music Assistant's dynamic mixes refuses a shuffle change; the playlist that follows replaces the mix, so it still plays."""
+    return {"action": "media_player.shuffle_set", "target": {"entity_id": player}, "data": {"shuffle": shuffle}, "continue_on_error": True}
+
+
+def play_playlist(player: str) -> dict[str, Any]:
+    return {"action": "music_assistant.play_media", "target": {"entity_id": player}, "data": {"media_id": "{{ trigger.slots.playlist }}", "media_type": "playlist"}}
 
 
 def shortcuts_automation(shortcuts: list[Shortcut], player: str) -> dict[str, Any]:
